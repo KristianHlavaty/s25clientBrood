@@ -22,14 +22,20 @@ nofBaker::nofBaker(SerializedGameData& sgd, const unsigned obj_id) : nofWorkman(
 
 void nofBaker::drawWorking(DrawPoint drawPt)
 {
-    constexpr helpers::EnumArray<DrawPoint, Nation> workOffset = {{{40, -4}, {-16, 8}, {-5, 9}, {-8, 7}, {-16, 8}}};
+    constexpr helpers::EnumArray<DrawPoint, Nation> workOffset = {{{40, -4}, {-16, 8}, {-5, 9}, {-8, 7}, {-16, 8},
+   {},
+   {},
+   {22, 1}}};
     constexpr helpers::EnumArray<std::array<DrawPoint, 8>, Nation> walkOffsets = {
       {// nation, step
        {{{10, 10}, {17, 12}, {24, 14}, {32, 14}, {34, 9}, {36, 4}, {38, -1}, {40, -4}}},
        {{{9, 11}, {11, 13}, {7, 17}, {3, 20}, {-1, 17}, {-5, 14}, {-9, 12}, {-13, 10}}},
        {{{9, 9}, {11, 11}, {9, 13}, {7, 15}, {4, 13}, {1, 11}, {-2, 9}, {-5, 9}}},
        {{{9, 11}, {11, 13}, {9, 15}, {7, 17}, {4, 15}, {1, 13}, {-2, 11}, {-5, 9}}},
-       {{{9, 11}, {11, 13}, {7, 17}, {3, 20}, {-1, 17}, {-5, 14}, {-9, 12}, {-13, 10}}}}};
+       {{{9, 11}, {11, 13}, {7, 17}, {3, 20}, {-1, 17}, {-5, 14}, {-9, 12}, {-13, 10}}},
+   {},
+   {},
+   {{{8, 8}, {10, 10}, {12, 11}, {14, 11}, {16, 9}, {18, 6}, {20, 3}, {22, 1}}}}};
     constexpr helpers::EnumArray<std::array<Direction, 6>, Nation> walkdirection = {
       {{Direction::East, Direction::East, Direction::NorthEast, Direction::SouthWest, Direction::West, Direction::West},
        {Direction::SouthEast, Direction::SouthWest, Direction::West, Direction::East, Direction::NorthEast,
@@ -39,6 +45,10 @@ void nofBaker::drawWorking(DrawPoint drawPt)
        {Direction::SouthEast, Direction::SouthWest, Direction::West, Direction::East, Direction::NorthEast,
         Direction::NorthWest},
        {Direction::SouthEast, Direction::SouthWest, Direction::West, Direction::East, Direction::NorthEast,
+        Direction::NorthWest},
+   {},
+   {},
+   {Direction::SouthEast, Direction::SouthEast, Direction::NorthEast, Direction::SouthWest, Direction::NorthWest,
         Direction::NorthWest}}};
 
     unsigned maxId = 120;
@@ -70,7 +80,7 @@ void nofBaker::drawWorking(DrawPoint drawPt)
     }
     if((nowId >= 8) && (nowId < 16)) // brot in den ofen schieben
     {
-        LOADER.getPlayerImage("rom_bobs", 182 + (nowId - 8))
+        LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", 182 + (nowId - 8))
           ->drawFull(drawPt + workOffset[wpNation], COLOR_WHITE, plColor);
 
         // "Brot-rein/raus"-Sound
@@ -82,11 +92,11 @@ void nofBaker::drawWorking(DrawPoint drawPt)
     }
     if((nowId >= 16) && (nowId < maxId - 16)) // warten
     {
-        LOADER.getPlayerImage("rom_bobs", 189)->drawFull(drawPt + workOffset[wpNation], COLOR_WHITE, plColor);
+        LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", 189)->drawFull(drawPt + workOffset[wpNation], COLOR_WHITE, plColor);
     }
     if((nowId >= maxId - 16) && (nowId < maxId - 8)) // brot aus dem ofen holen
     {
-        LOADER.getPlayerImage("rom_bobs", 182 + 7 - (nowId % 8))
+        LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", 182 + 7 - (nowId % 8))
           ->drawFull(drawPt + workOffset[wpNation], COLOR_WHITE, plColor);
 
         // "Brot-rein/raus"-Sound

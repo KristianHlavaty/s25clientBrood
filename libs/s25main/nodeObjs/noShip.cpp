@@ -36,23 +36,27 @@ const unsigned LOADING_TIME = 200;
 /// Zeit zum Entladen des Schiffes
 const unsigned UNLOADING_TIME = 200;
 
-/// Maximaler Weg, der zurückgelegt werden kann bei einem Erkundungsschiff
+/// Maximaler Weg, der zurĂĽckgelegt werden kann bei einem Erkundungsschiff
 const unsigned MAX_EXPLORATION_EXPEDITION_DISTANCE = 100;
 /// Zeit (in GF), die das Schiff bei der Erkundungs-Expedition jeweils an einem Punkt ankert
 const unsigned EXPLORATION_EXPEDITION_WAITING_TIME = 300;
 
-/// Positionen der Flaggen am Schiff für die 6 unterschiedlichen Richtungen jeweils
+/// Positionen der Flaggen am Schiff fĂĽr die 6 unterschiedlichen Richtungen jeweils
 constexpr std::array<helpers::EnumArray<DrawPoint, Direction>, 2> SHIPS_FLAG_POS = {{
   {{{-3, -77}, {-6, -71}, {-3, -71}, {-1, -71}, {5, -63}, {-1, -70}}}, // Standing (sails down)
   {{{3, -70}, {0, -64}, {3, -64}, {-1, -70}, {5, -63}, {5, -63}}}      // Driving
 }};
+
+// Flag left edge is at local (0,1). Mount it on the actual directional shell.
+constexpr helpers::EnumArray<DrawPoint, Direction> BROOD_SHIP_FLAG_POS = {{{0, -39}, {0, -45}, {0, -43}, {0, -30}, {0, -38}, {0, -43}}};
+constexpr helpers::EnumArray<DrawPoint, Direction> BROOD_EXPEDITION_FLAG_POS = {{{-14, -26}, {-14, -31}, {-14, -32}, {-14, -31}, {-14, -46}, {-14, -29}}};
 
 noShip::noShip(const MapPoint pos, const unsigned char player)
     : noMovable(NodalObjectType::Ship, pos), ownerId_(player), state(State::Idle), goal_dir(0),
       name(RANDOM_ELEMENT(ship_names[world->getPlayer(player).nation])), curRouteIdx(0), lost(false),
       remaining_sea_attackers(0), covered_distance(0)
 {
-    // Meer ermitteln, auf dem dieses Schiff fährt
+    // Meer ermitteln, auf dem dieses Schiff fĂ¤hrt
     for(const auto dir : helpers::EnumRange<Direction>{})
     {
         SeaId seaId = world->getNeighbourNode(pos, dir).seaId;
@@ -60,7 +64,7 @@ noShip::noShip(const MapPoint pos, const unsigned char player)
             this->seaId_ = seaId;
     }
 
-    // Auf irgendeinem Meer müssen wir ja sein
+    // Auf irgendeinem Meer mĂĽssen wir ja sein
     RTTR_Assert(seaId_);
 }
 
@@ -171,42 +175,42 @@ void noShip::draw(DrawPoint drawPt)
         break;
     }
 
-    LOADER.getPlayerImage("boot_z", 40 + GAMECLIENT.getGlobalAnimation(6, 1, 1, getObjId()))
-      ->drawFull(drawPt + SHIPS_FLAG_POS[flagDrawingType][getCurMoveDir()], COLOR_WHITE,
+    LOADER.getPlayerImage((IsBroodNation(world->getPlayer(ownerId_).nation) ? ResourceId("bro_boot") : ResourceId("boot_z")), 40 + GAMECLIENT.getGlobalAnimation(6, 1, 1, getObjId()))
+      ->drawFull(drawPt + (getNation() == Nation::BroodSwarm ? BROOD_SHIP_FLAG_POS[getCurMoveDir()] : SHIPS_FLAG_POS[flagDrawingType][getCurMoveDir()]), COLOR_WHITE,
                  world->getPlayer(ownerId_).color);
     // Second, white flag, only when on expedition, always swinging in the opposite direction
     if(state >= State::ExpeditionLoading && state <= State::ExpeditionDriving)
-        LOADER.getPlayerImage("boot_z", 40 + GAMECLIENT.getGlobalAnimation(6, 1, 1, getObjId() + 4))
-          ->drawFull(drawPt + SHIPS_FLAG_POS[flagDrawingType][getCurMoveDir()]);
+        LOADER.getPlayerImage((IsBroodNation(world->getPlayer(ownerId_).nation) ? ResourceId("bro_boot") : ResourceId("boot_z")), 40 + GAMECLIENT.getGlobalAnimation(6, 1, 1, getObjId() + 4))
+          ->drawFull(drawPt + (getNation() == Nation::BroodSwarm ? BROOD_EXPEDITION_FLAG_POS[getCurMoveDir()] : SHIPS_FLAG_POS[flagDrawingType][getCurMoveDir()]));
 }
 
 /// Zeichnet das Schiff stehend mit oder ohne Waren
 void noShip::drawFixed(DrawPoint drawPt, const bool drawWares)
 {
-    LOADER.getImageN("boot_z", rttr::enumCast(getCurMoveDir() + 3u) * 2 + 1)->drawFull(drawPt, COLOR_SHADOW);
-    LOADER.getImageN("boot_z", rttr::enumCast(getCurMoveDir() + 3u) * 2)->drawFull(drawPt);
+    LOADER.getImageN((IsBroodNation(world->getPlayer(ownerId_).nation) ? ResourceId("bro_boot") : ResourceId("boot_z")), rttr::enumCast(getCurMoveDir() + 3u) * 2 + 1)->drawFull(drawPt, COLOR_SHADOW);
+    LOADER.getImageN((IsBroodNation(world->getPlayer(ownerId_).nation) ? ResourceId("bro_boot") : ResourceId("boot_z")), rttr::enumCast(getCurMoveDir() + 3u) * 2)->drawFull(drawPt);
 
     if(drawWares)
         /// Waren zeichnen
-        LOADER.getImageN("boot_z", 30 + rttr::enumCast(getCurMoveDir() + 3u))->drawFull(drawPt);
+        LOADER.getImageN((IsBroodNation(world->getPlayer(ownerId_).nation) ? ResourceId("bro_boot") : ResourceId("boot_z")), 30 + rttr::enumCast(getCurMoveDir() + 3u))->drawFull(drawPt);
 }
 
-/// Zeichnet normales Fahren auf dem Meer ohne irgendwelche Güter
+/// Zeichnet normales Fahren auf dem Meer ohne irgendwelche GĂĽter
 void noShip::drawDriving(DrawPoint& drawPt)
 {
     // Interpolieren zwischen beiden Knotenpunkten
     drawPt += calcWalkingRelative();
 
-    LOADER.getImageN("boot_z", 13 + rttr::enumCast(getCurMoveDir() + 3u) * 2)->drawFull(drawPt, COLOR_SHADOW);
-    LOADER.getImageN("boot_z", 12 + rttr::enumCast(getCurMoveDir() + 3u) * 2)->drawFull(drawPt);
+    LOADER.getImageN((IsBroodNation(world->getPlayer(ownerId_).nation) ? ResourceId("bro_boot") : ResourceId("boot_z")), 13 + rttr::enumCast(getCurMoveDir() + 3u) * 2)->drawFull(drawPt, COLOR_SHADOW);
+    LOADER.getImageN((IsBroodNation(world->getPlayer(ownerId_).nation) ? ResourceId("bro_boot") : ResourceId("boot_z")), 12 + rttr::enumCast(getCurMoveDir() + 3u) * 2)->drawFull(drawPt);
 }
 
-/// Zeichnet normales Fahren auf dem Meer mit Gütern
+/// Zeichnet normales Fahren auf dem Meer mit GĂĽtern
 void noShip::drawDrivingWithWares(DrawPoint& drawPt)
 {
     drawDriving(drawPt);
     /// Waren zeichnen
-    LOADER.getImageN("boot_z", 30 + rttr::enumCast(getCurMoveDir() + 3u))->drawFull(drawPt);
+    LOADER.getImageN((IsBroodNation(world->getPlayer(ownerId_).nation) ? ResourceId("bro_boot") : ResourceId("boot_z")), 30 + rttr::enumCast(getCurMoveDir() + 3u))->drawFull(drawPt);
 }
 
 void noShip::handleEvent(const unsigned id)
@@ -220,7 +224,7 @@ void noShip::handleEvent(const unsigned id)
         // Move event
         // neue Position einnehmen
         walk();
-        // entscheiden, was als nächstes zu tun ist
+        // entscheiden, was als nĂ¤chstes zu tun ist
         driven();
     } else
     {
@@ -277,7 +281,7 @@ void noShip::handleEvent(const unsigned id)
 
                 if(hb && hb->getGOT() == GO_Type::NobHarborbuilding)
                 {
-                    // Späher wieder entladen
+                    // SpĂ¤her wieder entladen
                     const auto people = PeopleCounts::make(Job::Scout, world->getGGS().getNumScoutsExpedition());
                     static_cast<nobBaseWarehouse*>(hb)->addToInventory(people, false);
                     // Wieder idlen und ggf. neuen Job suchen
@@ -312,7 +316,7 @@ void noShip::handleEvent(const unsigned id)
                     // Hafen bescheid sagen, dass er das Schiff nun nutzen kann
                     static_cast<nobHarborBuilding*>(hb)->shipArrived(*this);
 
-                    // Hafen hat keinen Job für uns?
+                    // Hafen hat keinen Job fĂĽr uns?
                     if(state == State::TransportUnloading)
                     {
                         // Wieder idlen und ggf. neuen Job suchen
@@ -332,13 +336,13 @@ void noShip::handleEvent(const unsigned id)
             case State::SeaattackLoading: startSeaAttack(); break;
             case State::SeaattackWaiting:
             {
-                // Nächsten Soldaten nach draußen beordern
+                // NĂ¤chsten Soldaten nach drauĂźen beordern
                 if(figures.empty())
                     break;
 
                 // Evtl. ist ein Angreifer schon fertig und wieder an Board gegangen
-                // der darf dann natürlich nicht noch einmal raus, sonst kann die schöne Reise
-                // böse enden
+                // der darf dann natĂĽrlich nicht noch einmal raus, sonst kann die schĂ¶ne Reise
+                // bĂ¶se enden
                 if(static_cast<nofAttacker&>(*figures.front()).isSeaAttackCompleted())
                     break;
 
@@ -404,17 +408,17 @@ bool noShip::isOnBoard(const noFigure& figure) const
     return helpers::containsPtr(figures, &figure);
 }
 
-/// Gibt Sichtradius dieses Schiffes zurück
+/// Gibt Sichtradius dieses Schiffes zurĂĽck
 unsigned noShip::getVisualRange() const
 {
-    // Erkundungsschiffe haben einen größeren Sichtbereich
+    // Erkundungsschiffe haben einen grĂ¶Ăźeren Sichtbereich
     if(state >= State::ExplorationexpeditionLoading && state <= State::ExplorationexpeditionDriving)
         return VISUALRANGE_EXPLORATION_SHIP;
     else
         return VISUALRANGE_SHIP;
 }
 
-/// Fährt zum Hafen, um dort eine Mission (Expedition) zu erledigen
+/// FĂ¤hrt zum Hafen, um dort eine Mission (Expedition) zu erledigen
 void noShip::goToHarbor(const nobHarborBuilding& hb, const std::vector<Direction>& route)
 {
     RTTR_Assert(state == State::Idle); // otherwise we might carry wares etc
@@ -462,21 +466,21 @@ void noShip::startExplorationExpedition(HarborId homeHarborId)
     world->makeVisibleAroundPoint(pos, getVisualRange(), ownerId_);
 }
 
-/// Fährt weiter zu einem Hafen
+/// FĂ¤hrt weiter zu einem Hafen
 noShip::Result noShip::driveToHarbour()
 {
     if(!goalHarbor)
         return Result::HarborDoesntExist;
     const MapPoint goal = world->getHarborPoint(goalHarbor);
 
-    // Existiert der Hafen überhaupt noch?
+    // Existiert der Hafen ĂĽberhaupt noch?
     if(world->getGOT(goal) != GO_Type::NobHarborbuilding)
         return Result::HarborDoesntExist;
 
     return driveToHarbourPlace();
 }
 
-/// Fährt weiter zu Hafenbauplatz
+/// FĂ¤hrt weiter zu Hafenbauplatz
 noShip::Result noShip::driveToHarbourPlace()
 {
     if(!goalHarbor)
@@ -488,7 +492,7 @@ noShip::Result noShip::driveToHarbourPlace()
 
     MapPoint goalRoutePos;
 
-    // Route überprüfen
+    // Route ĂĽberprĂĽfen
     if(!world->checkShipRoute(pos, route_, curRouteIdx, &goalRoutePos))
     {
         // Route kann nicht mehr passiert werden --> neue Route suchen
@@ -542,7 +546,7 @@ void noShip::continueExpedition(const ShipDirection dir)
     if(state != State::ExpeditionWaiting)
         return;
 
-    // Nächsten Hafenpunkt in dieser Richtung suchen
+    // NĂ¤chsten Hafenpunkt in dieser Richtung suchen
     HarborId newGoal = world->getNextFreeHarborPoint(pos, goalHarbor, dir, ownerId_);
 
     // Auch ein Ziel gefunden?
@@ -562,7 +566,7 @@ void noShip::continueExpedition(const ShipDirection dir)
 }
 
 /// Weist das Schiff an, eine Expedition abzubrechen (nur wenn es steht) und zum
-/// Hafen zurückzukehren
+/// Hafen zurĂĽckzukehren
 void noShip::CancelExpedition()
 {
     // Protect against double execution
@@ -572,7 +576,7 @@ void noShip::CancelExpedition()
     // We are waiting. There should be no event!
     RTTR_Assert(!current_ev);
 
-    // Zum Heimathafen zurückkehren
+    // Zum Heimathafen zurĂĽckkehren
     // Oder sind wir schon dort?
     if(goalHarbor == homeHarbor)
     {
@@ -589,13 +593,13 @@ void noShip::CancelExpedition()
     }
 }
 
-/// Weist das Schiff an, an der aktuellen Position einen Hafen zu gründen
+/// Weist das Schiff an, an der aktuellen Position einen Hafen zu grĂĽnden
 void noShip::foundColony()
 {
     if(state != State::ExpeditionWaiting)
         return;
 
-    // Kolonie gründen
+    // Kolonie grĂĽnden
     if(world->foundColony(goalHarbor, ownerId_, seaId_))
     {
         // For checks
@@ -610,7 +614,7 @@ void noShip::foundColony()
 
 void noShip::handleStateGoToHarbor()
 {
-    // Hafen schon zerstört?
+    // Hafen schon zerstĂ¶rt?
     if(!goalHarbor)
     {
         startIdling();
@@ -626,7 +630,7 @@ void noShip::handleStateGoToHarbor()
             const MapPoint goal = world->getHarborPoint(goalHarbor);
             // Go idle here (if harbor does not need it)
             startIdling();
-            // Hafen Bescheid sagen, dass wir da sind (falls er überhaupt noch existiert)
+            // Hafen Bescheid sagen, dass wir da sind (falls er ĂĽberhaupt noch existiert)
             noBase* hb = goal.isValid() ? world->getNO(goal) : nullptr;
             if(hb && hb->getGOT() == GO_Type::NobHarborbuilding)
                 static_cast<nobHarborBuilding*>(hb)->shipArrived(*this);
@@ -747,7 +751,7 @@ void noShip::handleStateTransportDriving()
         case Result::Driving: return;
         case Result::GoalReached:
         {
-            // Waren abladen, dafür wieder kurze Zeit hier ankern
+            // Waren abladen, dafĂĽr wieder kurze Zeit hier ankern
             state = State::TransportUnloading;
             current_ev = getEvMgr().addEvent(this, UNLOADING_TIME, 1);
         }
@@ -757,7 +761,7 @@ void noShip::handleStateTransportDriving()
         {
             RTTR_Assert(!remaining_sea_attackers);
             // Kein Hafen mehr?
-            // Dann müssen alle Leute ihren Heimatgebäuden Bescheid geben, dass sie
+            // Dann mĂĽssen alle Leute ihren HeimatgebĂ¤uden Bescheid geben, dass sie
             // nun nicht mehr kommen
             // Das Schiff muss einen Notlandeplatz ansteuern
             // LOG.write(("transport goal harbor doesnt exist player %i state %i pos %u,%u \n",player,state,x,y);
@@ -814,7 +818,7 @@ void noShip::handleStateSeaAttackReturn()
     }
 }
 
-/// Gibt zurück, ob das Schiff jetzt in der Lage wäre, eine Kolonie zu gründen
+/// Gibt zurĂĽck, ob das Schiff jetzt in der Lage wĂ¤re, eine Kolonie zu grĂĽnden
 bool noShip::isAbleToFoundColony() const
 {
     // Warten wir gerade?
@@ -830,7 +834,7 @@ bool noShip::isAbleToFoundColony() const
     return false;
 }
 
-/// Gibt zurück, ob das Schiff einen bestimmten Hafen ansteuert
+/// Gibt zurĂĽck, ob das Schiff einen bestimmten Hafen ansteuert
 bool noShip::isGoingToHarbor(const nobHarborBuilding& hb) const
 {
     if(goalHarbor != hb.getHarborPosID())
@@ -862,7 +866,7 @@ bool noShip::isGoingToHarbor(const nobHarborBuilding& hb) const
     return false;
 }
 
-/// Belädt das Schiff mit Waren und Figuren, um eine Transportfahrt zu starten
+/// BelĂ¤dt das Schiff mit Waren und Figuren, um eine Transportfahrt zu starten
 void noShip::prepareTransport(HarborId homeHarborId, MapPoint goal, std::list<std::unique_ptr<noFigure>> figures,
                               std::list<std::unique_ptr<Ware>> wares)
 {
@@ -881,7 +885,7 @@ void noShip::prepareTransport(HarborId homeHarborId, MapPoint goal, std::list<st
     current_ev = getEvMgr().addEvent(this, LOADING_TIME, 1);
 }
 
-/// Belädt das Schiff mit Schiffs-Angreifern
+/// BelĂ¤dt das Schiff mit Schiffs-Angreifern
 void noShip::prepareSeaAttack(HarborId homeHarborId, MapPoint goal, std::vector<std::unique_ptr<nofAttacker>> attackers)
 {
     // Heimathafen merken
@@ -1029,7 +1033,7 @@ void noShip::findUnloadGoal(State newState)
         }
     } else
     {
-        // Ansonsten als verloren markieren, damit uns später Bescheid gesagt wird
+        // Ansonsten als verloren markieren, damit uns spĂ¤ter Bescheid gesagt wird
         // wenn es einen neuen Hafen gibt
         homeHarbor.reset();
         goalHarbor.reset();
@@ -1037,7 +1041,7 @@ void noShip::findUnloadGoal(State newState)
     }
 }
 
-/// Sagt dem Schiff, das ein bestimmter Hafen zerstört wurde
+/// Sagt dem Schiff, das ein bestimmter Hafen zerstĂ¶rt wurde
 void noShip::harborDestroyed(nobHarborBuilding* hb)
 {
     const HarborId destroyedHarborId = hb->getHarborPosID();
@@ -1111,7 +1115,7 @@ void noShip::harborDestroyed(nobHarborBuilding* hb)
     }
 }
 
-/// Fängt an mit idlen und setzt nötigen Sachen auf nullptr
+/// FĂ¤ngt an mit idlen und setzt nĂ¶tigen Sachen auf nullptr
 void noShip::startIdling()
 {
     // If those are not empty, then we are lost, not idling!
@@ -1149,14 +1153,14 @@ void noShip::seaAttackerWishesNoReturn()
             handleStateSeaAttackReturn();
         } else
         {
-            // Wenn keine Soldaten mehr da sind können wir auch erstmal idlen
+            // Wenn keine Soldaten mehr da sind kĂ¶nnen wir auch erstmal idlen
             startIdling();
             world->getPlayer(ownerId_).getJobForShip(*this);
         }
     }
 }
 
-/// Schiffs-Angreifer sind nach dem Angriff wieder zurückgekehrt
+/// Schiffs-Angreifer sind nach dem Angriff wieder zurĂĽckgekehrt
 void noShip::addReturnedAttacker(std::unique_ptr<nofAttacker> attacker)
 {
     RTTR_Assert(!helpers::containsPtr(figures, attacker.get()));
@@ -1169,7 +1173,7 @@ void noShip::addReturnedAttacker(std::unique_ptr<nofAttacker> attacker)
 /// Weist das Schiff an, seine Erkundungs-Expedition fortzusetzen
 void noShip::continueExplorationExpedition()
 {
-    // Sind wir schon über unserem Limit, also zu weit gefahren
+    // Sind wir schon ĂĽber unserem Limit, also zu weit gefahren
     if(covered_distance >= MAX_EXPLORATION_EXPEDITION_DISTANCE)
     {
         // Dann steuern wir unseren Heimathafen an!
@@ -1222,4 +1226,9 @@ void noShip::newHarborBuilt(nobHarborBuilding* hb)
             LOG.write("Bug detected: Invalid state in NewHarborBuilt");
             break;
     }
+}
+
+Nation noShip::getNation() const
+{
+    return world->getPlayer(ownerId_).nation;
 }

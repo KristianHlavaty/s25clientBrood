@@ -33,18 +33,21 @@ void nofTempleServant::serialize(SerializedGameData& sgd) const
 
 void nofTempleServant::drawWorking(DrawPoint drawPt)
 {
-    constexpr helpers::EnumArray<DrawPoint, Nation> offsets = {{{26, -23}, {17, -40}, {4, 0}, {22, -25}, {20, -45}}};
+    constexpr helpers::EnumArray<DrawPoint, Nation> offsets = {{{26, -23}, {17, -40}, {4, 0}, {22, -25}, {20, -45},
+   {},
+   {},
+   {-22, 14}}};
 
     const unsigned nowId = GAMECLIENT.interpolate(82, current_ev);
 
     if(nowId < 11) // servant pours wine into crucible(play once at start)
     {
-        LOADER.getPlayerImage("wine_bobs", bobIndex[BobTypes::TEMPLE_WORK_WINDOW_START_ANIMATION] + nowId)
+        LOADER.GetWorkImage(world->getPlayer(player).nation, "wine_bobs", bobIndex[BobTypes::TEMPLE_WORK_WINDOW_START_ANIMATION] + nowId)
           ->drawFull(drawPt + offsets[workplace->getNation()], COLOR_WHITE,
                      world->getPlayer(workplace->getPlayer()).color);
     } else if(nowId < 77) // wine and food is burned (loop for duration)
     {
-        LOADER.getPlayerImage("wine_bobs", bobIndex[BobTypes::TEMPLE_WORK_WINDOW_MAIN_ANIMATION] + (nowId + 1) % 6)
+        LOADER.GetWorkImage(world->getPlayer(player).nation, "wine_bobs", bobIndex[BobTypes::TEMPLE_WORK_WINDOW_MAIN_ANIMATION] + (nowId + 1) % 6)
           ->drawFull(drawPt + offsets[workplace->getNation()], COLOR_WHITE,
                      world->getPlayer(workplace->getPlayer()).color);
 
@@ -56,7 +59,7 @@ void nofTempleServant::drawWorking(DrawPoint drawPt)
         }
     } else // last loop of animation (play once at end)
     {
-        LOADER.getPlayerImage("wine_bobs", bobIndex[BobTypes::TEMPLE_WORK_WINDOW_END_ANIMATION] + nowId - 77)
+        LOADER.GetWorkImage(world->getPlayer(player).nation, "wine_bobs", bobIndex[BobTypes::TEMPLE_WORK_WINDOW_END_ANIMATION] + nowId - 77)
           ->drawFull(drawPt + offsets[workplace->getNation()], COLOR_WHITE,
                      world->getPlayer(workplace->getPlayer()).color);
     }

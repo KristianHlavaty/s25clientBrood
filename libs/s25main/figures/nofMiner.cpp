@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "nofMiner.h"
+#include "GamePlayer.h"
+#include "gameData/BroodBuildingPlacement.h"
 #include "GlobalGameSettings.h"
 #include "Loader.h"
 #include "SoundManager.h"
@@ -103,6 +105,7 @@ nofMiner::nofMiner(SerializedGameData& sgd, const unsigned obj_id) : nofWorkman(
 
 void nofMiner::drawWorking(DrawPoint drawPt)
 {
+    drawPt += BroodBuildingOffset(workplace->getNation(), workplace->getBuildingType());
     constexpr helpers::EnumArray<std::array<DrawPoint, 4>, Nation>
       offsets = // work animation offset per nation and (granite, coal, iron, gold)
       {{
@@ -111,17 +114,20 @@ void nofMiner::drawWorking(DrawPoint drawPt)
         {{{9, 4}, {9, 4}, {9, 4}, {9, 4}}},     // romans
         {{{10, 3}, {10, 3}, {10, 3}, {10, 3}}}, // vikings
         {{{8, 3}, {8, 3}, {8, 3}, {8, 3}}}      // babylonians
-      }};
+      ,
+   {},
+   {},
+   {{{-12, 8}, {-12, 8}, {-12, 8}, {-12, 8}}}}};
     const unsigned mineIdx = rttr::enumCast(workplace->getBuildingType()) - rttr::enumCast(BuildingType::GraniteMine);
     RTTR_Assert(mineIdx < offsets.size());
 
     unsigned nowId = GAMECLIENT.interpolate(160, current_ev);
     unsigned texture;
-    if(workplace->getNation() == Nation::Romans)
+    if(workplace->getNation() == Nation::Romans || IsBroodNation(workplace->getNation()))
         texture = 92 + nowId % 8;
     else
         texture = 1799 + nowId % 4;
-    LOADER.getPlayerImage("rom_bobs", texture)->drawFull(drawPt + offsets[workplace->getNation()][mineIdx]);
+    LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", texture)->drawFull(drawPt + offsets[workplace->getNation()][mineIdx], COLOR_WHITE, world->getPlayer(player).color);
 
     if(nowId % 8 == 3)
     {
@@ -132,6 +138,18 @@ void nofMiner::drawWorking(DrawPoint drawPt)
 
 unsigned short nofMiner::getCarryID() const
 {
+    if(IsBroodNation(workplace->getNation()) && ware)
+    {
+        // Exhausted mines can produce a fallback good. Draw the actual load.
+        switch(*ware)
+        {
+            case GoodType::Gold: return 65;
+            case GoodType::IronOre: return 66;
+            case GoodType::Coal: return 67;
+            case GoodType::Stones: return 68;
+            default: return CARRY_ID_CARRIER_OFFSET + rttr::enumCast(*ware);
+        }
+    }
     switch(workplace->getBuildingType())
     {
         case BuildingType::GoldMine: return 65;

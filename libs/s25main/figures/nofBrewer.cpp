@@ -20,12 +20,15 @@ nofBrewer::nofBrewer(SerializedGameData& sgd, const unsigned obj_id) : nofWorkma
 void nofBrewer::drawWorking(DrawPoint drawPt)
 {
     static constexpr helpers::EnumArray<DrawPoint, Nation> offsets = {
-      {{10, 17}, {10, 17}, {10, 17}, {10, 17}, {10, 17}}};
+      {{10, 17}, {10, 17}, {10, 17}, {10, 17}, {10, 17},
+   {},
+   {},
+   {-12, 20}}};
 
     unsigned nowId = GAMECLIENT.interpolate(128, current_ev);
 
     if(nowId < 16)
-        LOADER.getPlayerImage("rom_bobs", nowId)
+        LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", nowId)
           ->drawFull(drawPt + offsets[workplace->getNation()], COLOR_WHITE,
                      world->getPlayer(workplace->getPlayer()).color);
 

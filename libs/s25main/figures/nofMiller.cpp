@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "nofMiller.h"
+#include "BroodMillAnimation.h"
 #include "GamePlayer.h"
 #include "Loader.h"
 #include "SoundManager.h"
@@ -24,8 +25,14 @@ nofMiller::nofMiller(SerializedGameData& sgd, const unsigned obj_id)
 
 void nofMiller::drawWorking(DrawPoint drawPt)
 {
-    constexpr helpers::EnumArray<DrawPoint, Nation> offsets = {{{20, 8}, {20, 8}, {20, 8}, {20, 8}, {20, 8}}};
-    constexpr helpers::EnumArray<DrawPoint, Nation> offsets_sitdown = {{{23, 8}, {23, 8}, {23, 8}, {23, 8}, {23, 8}}};
+    constexpr helpers::EnumArray<DrawPoint, Nation> offsets = {{{20, 8}, {20, 8}, {20, 8}, {20, 8}, {20, 8},
+   {},
+   {},
+   {23, 8}}};
+    constexpr helpers::EnumArray<DrawPoint, Nation> offsets_sitdown = {{{23, 8}, {23, 8}, {23, 8}, {23, 8}, {23, 8},
+   {},
+   {},
+   {23, 8}}};
     const std::array<DrawPoint, 8> walkoffsets = {
       {{8, 8}, {10, 9}, {12, 10}, {14, 11}, {16, 10}, {18, 9}, {20, 8}, {22, 8}}};
 
@@ -48,25 +55,25 @@ void nofMiller::drawWorking(DrawPoint drawPt)
     }
     if((nowId >= 8) && (nowId < 16)) // hinsetzen
     {
-        LOADER.getPlayerImage("rom_bobs", 166 + (nowId % 8))
+        LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", 166 + (nowId % 8))
           ->drawFull(drawPt + offsets_sitdown[nation], COLOR_WHITE, world->getPlayer(workplace->getPlayer()).color);
     }
     if((nowId >= 16) && (nowId < maxId - 16)) // schlafen
     {
-        LOADER.getPlayerImage("rom_bobs", 174 + (nowId % 8))
+        LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", 174 + (nowId % 8))
           ->drawFull(drawPt + offsets[nation], COLOR_WHITE, world->getPlayer(workplace->getPlayer()).color);
     }
     if((nowId >= maxId - 16) && (nowId < maxId - 8)) // aufstehn
     {
-        LOADER.getPlayerImage("rom_bobs", 166 + 7 - (nowId % 8))
+        LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", 166 + 7 - (nowId % 8))
           ->drawFull(drawPt + offsets_sitdown[nation], COLOR_WHITE, world->getPlayer(workplace->getPlayer()).color);
     }
-    if((nowId >= maxId - 8) && (nowId < maxId - 4)) // zurücklaufen teil 1
+    if((nowId >= maxId - 8) && (nowId < maxId - 4)) // zurĂĽcklaufen teil 1
     {
         LOADER.getBobSprite(nation, Job::Miller, Direction::West, nowId % 8)
           .draw(drawPt + walkoffsets[7 - (nowId % 8)], COLOR_WHITE, world->getPlayer(player).color);
     }
-    if((nowId >= maxId - 4) && (nowId < maxId)) // zurücklaufen teil 2
+    if((nowId >= maxId - 4) && (nowId < maxId)) // zurĂĽcklaufen teil 2
     {
         LOADER.building_cache[nation][BuildingType::Mill].door.drawFull(drawPt);
         LOADER.getBobSprite(nation, Job::Miller, Direction::NorthWest, nowId % 8)
@@ -76,12 +83,15 @@ void nofMiller::drawWorking(DrawPoint drawPt)
 
     if(rotateSails)
     {
-        // Flügel der Mühle
-        LOADER.getNationImage(nation, 250 + 5 * (42 + ((nowId + 4) % 8)))->drawFull(drawPt);
-        // Schatten der Flügel
-        LOADER.getNationImage(nation, 250 + (5 * (42 + ((nowId + 4) % 8))) + 1)->drawFull(drawPt, COLOR_SHADOW);
+        // FlĂĽgel der MĂĽhle
+        const unsigned rotorImage = nation == Nation::BroodSwarm
+          ? broodMill::firstImage + 2 * broodMill::frame(GAMECLIENT.interpolate(maxId * 256, current_ev))
+          : 250 + 5 * (42 + ((nowId + 4) % 8));
+        LOADER.getNationImage(nation, rotorImage)->drawFull(drawPt);
+        // Schatten der FlĂĽgel
+        LOADER.getNationImage(nation, rotorImage + 1)->drawFull(drawPt, COLOR_SHADOW);
 
-        // Mühlensound abspielen in zufälligen Intervallen
+        // MĂĽhlensound abspielen in zufĂ¤lligen Intervallen
         if(VIDEODRIVER.getTickCount() - last_sound > next_interval)
         {
             world->getSoundMgr().playNOSound(77, *this, nowId);
@@ -92,9 +102,9 @@ void nofMiller::drawWorking(DrawPoint drawPt)
         }
     } else
     {
-        // Flügel der Mühle
+        // FlĂĽgel der MĂĽhle
         LOADER.getNationImage(nation, 250 + 5 * 49)->drawFull(drawPt);
-        // Schatten der Flügel
+        // Schatten der FlĂĽgel
         LOADER.getNationImage(nation, 250 + 5 * 49 + 1)->drawFull(drawPt, COLOR_SHADOW);
     }
 }

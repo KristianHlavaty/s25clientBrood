@@ -19,11 +19,14 @@ nofCarpenter::nofCarpenter(SerializedGameData& sgd, const unsigned obj_id) : nof
 
 void nofCarpenter::drawWorking(DrawPoint drawPt)
 {
-    static constexpr helpers::EnumArray<DrawPoint, Nation> offsets = {{{30, 3}, {38, 3}, {30, 8}, {17, -2}, {38, 3}}};
+    static constexpr helpers::EnumArray<DrawPoint, Nation> offsets = {{{30, 3}, {38, 3}, {30, 8}, {17, -2}, {38, 3},
+   {},
+   {},
+   {-23, 8}}};
 
     unsigned nowId;
 
-    LOADER.getPlayerImage("rom_bobs", 32 + ((nowId = GAMECLIENT.interpolate(136, current_ev)) % 8))
+    LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", 32 + ((nowId = GAMECLIENT.interpolate(136, current_ev)) % 8))
       ->drawFull(drawPt + offsets[workplace->getNation()], COLOR_WHITE, world->getPlayer(workplace->getPlayer()).color);
 
     // Evtl Sound abspielen

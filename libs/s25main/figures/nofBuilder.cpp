@@ -319,7 +319,9 @@ void nofBuilder::draw(DrawPoint drawPt)
                 } else
                 {
                     // er kniet
-                    texture = 283 + index % 4;
+                    // Brood keeps facing the same stock through the kneeling insert.
+                    const bool broodFromLeft = IsBroodNation(world->getPlayer(player).nation) && offsetSite.x < 0;
+                    texture = (broodFromLeft ? 4000 : 283) + index % 4;
                     soundId = 72;
                 }
             } else
@@ -328,7 +330,7 @@ void nofBuilder::draw(DrawPoint drawPt)
                 texture = 287 + (index / 2) % 4;
             }
             drawPt += building_site->getDoorPoint() + DrawPoint(offsetSite);
-            LOADER.getPlayerImage("rom_bobs", texture)
+            LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", texture)
               ->drawFull(drawPt, COLOR_WHITE, world->getPlayer(building_site->getPlayer()).color);
             if(soundId && index % 4 == 2)
                 world->getSoundMgr().playNOSound(soundId, *this, index, 160 - rand() % 60);

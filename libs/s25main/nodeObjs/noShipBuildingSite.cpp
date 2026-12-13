@@ -40,34 +40,34 @@ noShipBuildingSite::noShipBuildingSite(SerializedGameData& sgd, const unsigned o
     : noCoordBase(sgd, obj_id), player(sgd.popUnsignedChar()), progress(sgd.popUnsignedChar())
 {}
 
-/// Progress-Anteile für die 3 Baustufen
+/// Progress-Anteile fĂĽr die 3 Baustufen
 constexpr std::array<unsigned, 3> PROGRESS_PARTS = {4, 2, 3};
 
 void noShipBuildingSite::draw(DrawPoint drawPt)
 {
     if(progress < PROGRESS_PARTS[0] + PROGRESS_PARTS[1])
     {
-        glArchivItem_Bitmap* image = LOADER.getImageN("boot_z", 24);
+        glArchivItem_Bitmap* image = LOADER.getImageN((IsBroodNation(world->getPlayer(player).nation) ? ResourceId("bro_boot") : ResourceId("boot_z")), 24);
         unsigned percentDone = (progress > PROGRESS_PARTS[0]) ? 100u : progress * 100 / PROGRESS_PARTS[0];
         image->drawPercent(drawPt, percentDone);
-        image = LOADER.getImageN("boot_z", 25);
+        image = LOADER.getImageN((IsBroodNation(world->getPlayer(player).nation) ? ResourceId("bro_boot") : ResourceId("boot_z")), 25);
         image->drawPercent(drawPt, percentDone, COLOR_SHADOW);
     }
     if(progress > PROGRESS_PARTS[0])
     {
         unsigned curProg = progress - PROGRESS_PARTS[0];
         unsigned percentDone = (curProg > PROGRESS_PARTS[1]) ? 100u : curProg * 100 / PROGRESS_PARTS[1];
-        glArchivItem_Bitmap* image = LOADER.getImageN("boot_z", 26);
+        glArchivItem_Bitmap* image = LOADER.getImageN((IsBroodNation(world->getPlayer(player).nation) ? ResourceId("bro_boot") : ResourceId("boot_z")), 26);
         image->drawPercent(drawPt, percentDone);
-        image = LOADER.getImageN("boot_z", 27);
+        image = LOADER.getImageN((IsBroodNation(world->getPlayer(player).nation) ? ResourceId("bro_boot") : ResourceId("boot_z")), 27);
         image->drawPercent(drawPt, percentDone, COLOR_SHADOW);
     }
     if(progress > PROGRESS_PARTS[0] + PROGRESS_PARTS[1])
     {
         unsigned percentDone = (progress - PROGRESS_PARTS[0] - PROGRESS_PARTS[1]) * 100 / PROGRESS_PARTS[2];
-        glArchivItem_Bitmap* image = LOADER.getImageN("boot_z", 28);
+        glArchivItem_Bitmap* image = LOADER.getImageN((IsBroodNation(world->getPlayer(player).nation) ? ResourceId("bro_boot") : ResourceId("boot_z")), 28);
         image->drawPercent(drawPt, percentDone);
-        image = LOADER.getImageN("boot_z", 29);
+        image = LOADER.getImageN((IsBroodNation(world->getPlayer(player).nation) ? ResourceId("bro_boot") : ResourceId("boot_z")), 29);
         image->drawPercent(drawPt, percentDone, COLOR_SHADOW);
     }
 }
@@ -91,7 +91,7 @@ void noShipBuildingSite::makeBuildStep()
         // BQ neu berechnen, da Schiff nicht mehr blockiert
         world->recalcBQAroundPointBig(pos);
 
-        // Spieler über Fertigstellung benachrichtigen
+        // Spieler ĂĽber Fertigstellung benachrichtigen
         sendPostMessage(player, std::make_unique<ShipPostMsg>(getEvMgr().getCurrentGF(), _("A new ship is ready"),
                                                               PostCategory::Economy, ship));
         world->getNotifications().publish(ShipNote(ShipNote::Constructed, player, pos));

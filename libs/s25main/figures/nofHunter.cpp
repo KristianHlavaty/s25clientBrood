@@ -71,12 +71,13 @@ void nofHunter::drawWorking(DrawPoint drawPt)
             break;
         case State::HunterShooting:
         {
-            drawShadow(drawPt, 0, shooting_dir);
+            if(!IsBroodNation(owner.nation))
+                drawShadow(drawPt, 0, shooting_dir);
             if(shooting_dir == Direction::East)
             {
                 // die Animation in dieser Richtung ist etwas anders als die in den restlichen
                 unsigned short id = GAMECLIENT.interpolate(13, current_ev);
-                LOADER.getPlayerImage("rom_bobs", 219 + id)->drawForPlayer(drawPt, owner.color);
+                LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", 219 + id)->drawForPlayer(drawPt, owner.color);
 
                 if(id == 12)
                 {
@@ -86,7 +87,7 @@ void nofHunter::drawWorking(DrawPoint drawPt)
             } else
             {
                 unsigned short id = GAMECLIENT.interpolate(8, current_ev);
-                LOADER.getPlayerImage("rom_bobs", 1686 + rttr::enumCast(shooting_dir + 2u) * 8 + id)
+                LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", 1686 + rttr::enumCast(shooting_dir + 2u) * 8 + id)
                   ->drawForPlayer(drawPt, owner.color);
 
                 if(id == 7)
@@ -109,7 +110,7 @@ void nofHunter::drawWorking(DrawPoint drawPt)
             else
                 drawId = 244 + id - 36;
 
-            LOADER.getPlayerImage("rom_bobs", drawId)->drawForPlayer(drawPt, owner.color);
+            LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", drawId)->drawForPlayer(drawPt, owner.color);
         }
         break;
     }

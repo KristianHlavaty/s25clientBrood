@@ -119,7 +119,7 @@ void nofSkinner::drawWorking(DrawPoint drawPt)
             else
                 drawId = (drawId + 12) + id - 36;
 
-            LOADER.getPlayerImage("leather_bobs", drawId)->drawForPlayer(drawPt, owner.color);
+            LOADER.GetWorkImage(world->getPlayer(player).nation, "leather_bobs", drawId)->drawForPlayer(drawPt, owner.color);
         }
         break;
     }

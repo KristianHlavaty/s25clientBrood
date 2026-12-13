@@ -25,7 +25,7 @@ void nofStonemason::drawWorking(DrawPoint drawPt)
     unsigned nowId;
 
     // Stein hauen
-    LOADER.getPlayerImage("rom_bobs", 40 + (nowId = GAMECLIENT.interpolate(64, current_ev)) % 8)
+    LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", 40 + (nowId = GAMECLIENT.interpolate(64, current_ev)) % 8)
       ->drawFull(drawPt, COLOR_WHITE, world->getPlayer(player).color);
 
     if(nowId % 8 == 5)

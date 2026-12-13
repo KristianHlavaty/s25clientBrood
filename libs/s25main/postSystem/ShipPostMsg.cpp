@@ -7,10 +7,10 @@
 #include "nodeObjs/noShip.h"
 
 ShipPostMsg::ShipPostMsg(unsigned sendFrame, const std::string& text, PostCategory cat, const noShip& ship)
-    : PostMsg(sendFrame, text, cat, ship.getPos())
+    : PostMsg(sendFrame, text, cat, ship.getPos()), nation_(ship.getNation())
 {}
 
 ITexture* ShipPostMsg::getImage() const
 {
-    return LOADER.getTextureN("boot_z", 12);
+    return LOADER.getTextureN((IsBroodNation(nation_) ? ResourceId("bro_boot") : ResourceId("boot_z")), 12);
 }

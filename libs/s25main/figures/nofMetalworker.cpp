@@ -5,6 +5,7 @@
 #include "nofMetalworker.h"
 #include "EventManager.h"
 #include "GamePlayer.h"
+#include "gameData/BroodBuildingPlacement.h"
 #include "GlobalGameSettings.h"
 #include "Loader.h"
 #include "SerializedGameData.h"
@@ -69,20 +70,24 @@ void nofMetalworker::serialize(SerializedGameData& sgd) const
 
 void nofMetalworker::drawWorking(DrawPoint drawPt)
 {
-    constexpr helpers::EnumArray<DrawPoint, Nation> offsets = {{{-11, -13}, {31, 5}, {32, 6}, {30, 10}, {28, 5}}};
+    drawPt += BroodBuildingOffset(workplace->getNation(), workplace->getBuildingType());
+    constexpr helpers::EnumArray<DrawPoint, Nation> offsets = {{{-11, -13}, {31, 5}, {32, 6}, {30, 10}, {28, 5},
+   {},
+   {},
+   {-22, 8}}};
 
     const unsigned nowId = GAMECLIENT.interpolate(230, current_ev);
 
-    LOADER.getPlayerImage("rom_bobs", 190 + (nowId % 23))
+    LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", 190 + (nowId % 23))
       ->drawFull(drawPt + offsets[workplace->getNation()], COLOR_WHITE, world->getPlayer(workplace->getPlayer()).color);
 
-    // Hämmer-Sound
+    // HĂ¤mmer-Sound
     if(nowId % 23 == 3 || nowId % 23 == 7)
     {
         world->getSoundMgr().playNOSound(72, *this, nowId, 100);
         was_sounding = true;
     }
-    // Säge-Sound 1
+    // SĂ¤ge-Sound 1
     else if(nowId % 23 == 9)
     {
         world->getSoundMgr().playNOSound(54, *this, nowId);

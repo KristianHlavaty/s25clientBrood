@@ -194,7 +194,7 @@ void noBuildingSite::draw(DrawPoint drawPt)
         // Waren auf der Baustelle
 
         // Bretter
-        DrawPoint doorPos = drawPt + DrawPoint(getDoorPointX(), getDoorPointY());
+        DrawPoint doorPos = drawPt + getDoorPoint();
         for(unsigned char i = 0; i < boards; ++i)
             LOADER.getWareStackTex(GoodType::Boards)->drawFull(doorPos - DrawPoint(5, 10 + i * 4));
         // Steine

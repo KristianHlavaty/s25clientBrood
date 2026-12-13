@@ -1,3 +1,7 @@
+# Brood Swarm client
+
+This fork adds Brood Swarm alongside the five original nations. See the [Brood build and testing guide](brood/README.md) before building.
+
 <!--
 Copyright (C) 2005 - 2025 Settlers Freaks <sf-team at siedler25.org>
 

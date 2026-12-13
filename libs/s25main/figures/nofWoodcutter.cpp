@@ -32,7 +32,7 @@ void nofWoodcutter::drawWorking(DrawPoint drawPt)
     } else if(nowId < 82)
     {
         // 2. Hacken
-        LOADER.getPlayerImage("rom_bobs", 24 + (nowId - 10) % 8)
+        LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", 24 + (nowId - 10) % 8)
           ->drawFull(drawPt - DrawPoint(9, 0), COLOR_WHITE, world->getPlayer(player).color);
 
         if((nowId - 10) % 8 == 3)
@@ -44,7 +44,7 @@ void nofWoodcutter::drawWorking(DrawPoint drawPt)
     } else if(nowId < 105)
     {
         // 3. Warten bis Baum umfällt
-        LOADER.getPlayerImage("rom_bobs", 24)
+        LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", 24)
           ->drawFull(drawPt - DrawPoint(9, 0), COLOR_WHITE, world->getPlayer(player).color);
 
         if(nowId == 90)

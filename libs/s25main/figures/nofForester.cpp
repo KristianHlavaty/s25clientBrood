@@ -54,7 +54,7 @@ void nofForester::drawWorking(DrawPoint drawPt)
 {
     unsigned short nowId = GAMECLIENT.interpolate(36, current_ev);
     // Baum pflanzen
-    LOADER.getPlayerImage("rom_bobs", 48 + nowId)->drawFull(drawPt, COLOR_WHITE, world->getPlayer(player).color);
+    LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", 48 + nowId)->drawFull(drawPt, COLOR_WHITE, world->getPlayer(player).color);
 
     // Schaufel-Sound
     if(nowId == 7 || nowId == 18)

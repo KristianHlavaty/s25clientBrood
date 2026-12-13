@@ -6,6 +6,8 @@
 #include "EventManager.h"
 #include "FindWhConditions.h"
 #include "GamePlayer.h"
+#include "gameData/BroodBuildingPlacement.h"
+#include "gameData/MapConsts.h"
 #include "GlobalGameSettings.h"
 #include "LeatherLoader.h"
 #include "Loader.h"
@@ -198,6 +200,29 @@ DrawPoint noFigure::calcFigurRelative() const
         offset = bld->getDoorPoint();
     }
 
+    // Pig traffic uses the open front gate instead of cutting through the feeding trough.
+    // Only screen interpolation changes; map edges, movement events and saved state stay intact.
+    const bool entering = getCurMoveDir() == Direction::NorthWest;
+    const MapPoint buildingPt = entering ? targetPt : pos;
+    if((entering || getCurMoveDir() == Direction::SouthEast)
+       && (world->getNO(buildingPt)->getType() == NodalObjectType::Building
+           || world->getNO(buildingPt)->getType() == NodalObjectType::Buildingsite))
+    {
+        const auto* building = world->getSpecObj<noBaseBuilding>(buildingPt);
+        if(building->getNation() == Nation::BroodSwarm && building->getBuildingType() == BuildingType::PigFarm)
+        {
+            DrawPoint flag = world->getNodePos(entering ? pos : targetPt) - world->getNodePos(buildingPt);
+            const auto mapSize = world->getSize() * Position(TR_W, TR_H);
+            if(flag.x > mapSize.x/2) flag.x -= mapSize.x;
+            if(flag.x < -mapSize.x/2) flag.x += mapSize.x;
+            if(flag.y > mapSize.y/2) flag.y -= mapSize.y;
+            if(flag.y < -mapSize.y/2) flag.y += mapSize.y;
+            const int scale = std::min(100, mapSize.x/4);
+            const unsigned phase = static_cast<unsigned>(calcRelative(DrawPoint(0,0),DrawPoint(scale,0)).x * 100 / scale);
+            const auto point = BroodPigAccessPoint(flag, entering ? 100-phase : phase);
+            return entering ? point-flag : point;
+        }
+    }
     return offset + calcRelative(curPt, nextPt);
 }
 
@@ -787,7 +812,7 @@ void noFigure::drawWalkingCarrier(DrawPoint drawPt, helpers::OptionalEnum<GoodTy
 {
     const unsigned aniStep = calcWalkAnimationFrame();
     const GamePlayer& owner = world->getPlayer(player);
-    auto& sprite = ware ? LOADER.getCarrierSprite(*ware, fat, getCurMoveDir(), aniStep) :
+    auto& sprite = ware ? LOADER.getCarrierSprite(owner.nation, *ware, fat, getCurMoveDir(), aniStep) :
                           LOADER.getCarrierBobSprite(owner.nation, fat, getCurMoveDir(), aniStep);
     sprite.drawForPlayer(interpolateWalkDrawPos(drawPt), owner.color);
 }
@@ -819,9 +844,10 @@ void noFigure::drawWalking(DrawPoint drawPt, const ResourceId& file, unsigned id
     const unsigned aniStep = calcWalkAnimationFrame();
     drawPt = interpolateWalkDrawPos(drawPt);
 
-    drawShadow(drawPt, aniStep, getCurMoveDir());
-    LOADER.getPlayerImage(file, calcWalkFrameIndex(id, getCurMoveDir(), aniStep))
-      ->drawFull(drawPt, COLOR_WHITE, world->getPlayer(player).color);
+    auto* sprite = LOADER.GetWorkImage(world->getPlayer(player).nation, file, calcWalkFrameIndex(id, getCurMoveDir(), aniStep));
+    if(!sprite->HasProjectedWorkShadow())
+        drawShadow(drawPt, aniStep, getCurMoveDir());
+    sprite->drawFull(drawPt, COLOR_WHITE, world->getPlayer(player).color);
 }
 
 void noFigure::drawWalking(DrawPoint drawPt)

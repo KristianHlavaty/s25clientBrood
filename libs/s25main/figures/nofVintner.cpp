@@ -4,6 +4,7 @@
 
 #include "nofVintner.h"
 #include "GamePlayer.h"
+#include "gameData/BroodBuildingPlacement.h"
 #include "Loader.h"
 #include "SoundManager.h"
 #include "WineLoader.h"
@@ -22,13 +23,17 @@ nofVintner::nofVintner(SerializedGameData& sgd, const unsigned obj_id) : nofWork
 
 void nofVintner::drawWorking(DrawPoint drawPt)
 {
-    constexpr helpers::EnumArray<DrawPoint, Nation> offsets = {{{13, -22}, {19, 6}, {-14, 16}, {4, -20}, {-19, 12}}};
+    drawPt += BroodBuildingOffset(workplace->getNation(), workplace->getBuildingType());
+    constexpr helpers::EnumArray<DrawPoint, Nation> offsets = {{{13, -22}, {19, 6}, {-14, 16}, {4, -20}, {-19, 12},
+   {},
+   {},
+   {-20, 8}}};
 
     unsigned nowId = GAMECLIENT.interpolate(136, current_ev);
 
     if(nowId < 91)
     {
-        LOADER.getPlayerImage("wine_bobs", bobIndex[BobTypes::VINTNER_WORK_WINDOW] + (nowId) % 8)
+        LOADER.GetWorkImage(world->getPlayer(player).nation, "wine_bobs", bobIndex[BobTypes::VINTNER_WORK_WINDOW] + (nowId) % 8)
           ->drawFull(drawPt + offsets[workplace->getNation()], COLOR_WHITE,
                      world->getPlayer(workplace->getPlayer()).color);
 

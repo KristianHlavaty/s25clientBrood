@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <stdexcept>
 #include "GameMessage.h"
 #include "GameMessageInterface.h"
 #include "GameMessage_Chat.h"
@@ -442,6 +443,8 @@ public:
     {
         GameMessageWithPlayer::deserialize(ser);
         nation = helpers::popEnum<Nation>(ser);
+        if(!IsSupportedNation(nation))
+            throw std::runtime_error("Unsupported nation ID in Brood standalone");
     }
 
     bool runGame(GameMessageInterface* callback) const override

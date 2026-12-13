@@ -35,7 +35,7 @@ void nofFarmer::drawWorking(DrawPoint drawPt)
 
     if(harvest)
     {
-        LOADER.getPlayerImage("rom_bobs", 140 + (nowId = GAMECLIENT.interpolate(88, current_ev)) % 8)
+        LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", 140 + (nowId = GAMECLIENT.interpolate(88, current_ev)) % 8)
           ->drawFull(drawPt, COLOR_WHITE, world->getPlayer(player).color);
 
         // Evtl Sound abspielen
@@ -47,7 +47,7 @@ void nofFarmer::drawWorking(DrawPoint drawPt)
 
     } else
     {
-        LOADER.getPlayerImage("rom_bobs", 132 + GAMECLIENT.interpolate(88, current_ev) % 8)
+        LOADER.GetWorkImage(world->getPlayer(player).nation, "rom_bobs", 132 + GAMECLIENT.interpolate(88, current_ev) % 8)
           ->drawFull(drawPt, COLOR_WHITE, world->getPlayer(player).color);
     }
 }

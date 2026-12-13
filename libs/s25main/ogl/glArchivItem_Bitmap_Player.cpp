@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "glArchivItem_Bitmap_Player.h"
+#include "ProjectedShadow.h"
 #include "Loader.h"
 #include "Point.h"
 #include "drivers/VideoDriverWrapper.h"
@@ -15,6 +16,12 @@ struct GL_RGBAColor
     GLbyte r, g, b, a;
 };
 } // namespace
+
+void glArchivItem_Bitmap_Player::EnableProjectedWorkShadow(const libsiedler2::ArchivItem_Palette* palette)
+{
+    if(!projectedWorkShadow_)
+        projectedWorkShadow_ = MakeProjectedShadow(*this, palette);
+}
 
 Extent glArchivItem_Bitmap_Player::calcTextureSize() const
 {
@@ -29,6 +36,8 @@ void glArchivItem_Bitmap_Player::drawFull(const Rect& destArea, unsigned color, 
 
 void glArchivItem_Bitmap_Player::drawFull(const DrawPoint& dst, unsigned color, unsigned player_color)
 {
+    if(projectedWorkShadow_)
+        projectedWorkShadow_->drawFull(dst, COLOR_SHADOW);
     drawFull(Rect(dst, getSize()), color, player_color);
 }
 

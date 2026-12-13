@@ -112,11 +112,11 @@ void nofBuildingWorker::walked()
 
             if(ware)
             {
-                // dann war draußen kein Platz --> ist jetzt evtl Platz?
+                // dann war drauĂźen kein Platz --> ist jetzt evtl Platz?
                 state = State::WaitForWareSpace;
                 if(workplace->getFlag()->hasSpaceForWare())
                     freePlaceAtFlag();
-                // Ab jetzt warten, d.h. nicht mehr arbeiten --> schlecht für die Produktivität
+                // Ab jetzt warten, d.h. nicht mehr arbeiten --> schlecht fĂĽr die ProduktivitĂ¤t
                 workplace->startNotWorking();
             } else
             {
@@ -127,7 +127,7 @@ void nofBuildingWorker::walked()
         break;
         case State::CarryoutWare:
         {
-            // Alles weitere übernimmt nofBuildingWorker
+            // Alles weitere ĂĽbernimmt nofBuildingWorker
             workingReady();
         }
         break;
@@ -150,16 +150,16 @@ void nofBuildingWorker::workingReady()
             // Ware erzeugen
             auto realWare = std::make_unique<Ware>(*ware, nullptr, flag);
             realWare->waitAtFlag(*flag);
-            // Inventur entsprechend erhöhen, dabei Schilder unterscheiden!
+            // Inventur entsprechend erhĂ¶hen, dabei Schilder unterscheiden!
             GoodType wareType = convertShields(realWare->type);
             world->getPlayer(player).increaseInventoryWare(wareType, 1);
-            // Abnehmer für Ware finden
+            // Abnehmer fĂĽr Ware finden
             realWare->setGoal(world->getPlayer(player).findClientForWare(*realWare));
             // Ware soll ihren weiteren Weg berechnen
             realWare->recalcRoute();
             // Ware ablegen
             flag->addWare(std::move(realWare));
-            // Warenstatistik erhöhen
+            // Warenstatistik erhĂ¶hen
             world->getPlayer(this->player).increaseMerchandiseStatistic(wareType);
             // Tragen nun keine Ware mehr
             ware = std::nullopt;
@@ -204,9 +204,9 @@ void nofBuildingWorker::gotWareOrProductionAllowed()
 
 void nofBuildingWorker::goalReached()
 {
-    // Tür zumachen (ist immer bis zu Erstbesetzung offen)
+    // TĂĽr zumachen (ist immer bis zu Erstbesetzung offen)
     workplace->closeDoor();
-    // Gebäude Bescheid sagen, dass ich da bin
+    // GebĂ¤ude Bescheid sagen, dass ich da bin
     workplace->workerArrived();
 
     workplaceReached();
@@ -259,7 +259,7 @@ void nofBuildingWorker::lostWork()
             startWandering();
             wander();
 
-            // Evtl. Sounds löschen
+            // Evtl. Sounds lĂ¶schen
             world->getSoundMgr().stopSounds(*this);
 
             state = State::FigureWork;
@@ -278,11 +278,11 @@ void nofBuildingWorker::lostWork()
             workAborted();
 
             // Rumirren
-            // Bei diesen States läuft man schon, darf also nicht noch zusätzlich Wander aufrufen, da man dann ja im
-            // Laufen nochmal losläuft!
+            // Bei diesen States lĂ¤uft man schon, darf also nicht noch zusĂ¤tzlich wander aufrufen, da man dann ja im
+            // Laufen nochmal loslĂ¤uft!
             startWandering();
 
-            // Evtl. Sounds löschen
+            // Evtl. Sounds lĂ¶schen
             world->getSoundMgr().stopSounds(*this);
 
             state = State::FigureWork;
@@ -323,5 +323,5 @@ void nofBuildingWorker::drawWalkingWithWare(DrawPoint drawPt)
         RTTR_Assert(id <= helpers::MaxEnumValue_v<GoodType>);
         drawWalkingCarrier(drawPt, GoodType(id), JOB_SPRITE_CONSTS[job_].isFat());
     } else
-        drawWalking(drawPt, LOADER.getBob("jobs"), id, JOB_SPRITE_CONSTS[job_].isFat());
+        drawWalking(drawPt, (IsBroodNation(world->getPlayer(player).nation) ? LOADER.getBob(ResourceId("bro_jobs")) : LOADER.getBob("jobs")), id, JOB_SPRITE_CONSTS[job_].isFat());
 }
