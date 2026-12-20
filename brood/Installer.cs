@@ -22,11 +22,18 @@ public class PackageManifest {
     public PackageFile[] files;
 }
 public static class BroodInstaller {
-    static string CreateShortcut(string destination, string desktop) {
+    static string ProductName(string release) {
+        if (release == null || !System.Text.RegularExpressions.Regex.IsMatch(release, @"\A[0-9]+(?:\.[0-9]+)*\z"))
+            throw new InvalidDataException("Invalid package release number.");
+        if (release.EndsWith(".0", StringComparison.Ordinal) && release.IndexOf('.') == release.Length - 2)
+            release = release.Substring(0, release.Length - 2);
+        return "Brood Swarm v" + release;
+    }
+    static string CreateShortcut(string destination, string desktop, string productName) {
         Directory.CreateDirectory(desktop);
-        string link = Path.Combine(desktop, "Brood Swarm v28.lnk");
+        string link = Path.Combine(desktop, productName + ".lnk");
         int suffix = 2;
-        while (File.Exists(link)) link = Path.Combine(desktop, "Brood Swarm v28 (" + suffix++ + ").lnk");
+        while (File.Exists(link)) link = Path.Combine(desktop, productName + " (" + suffix++ + ").lnk");
         Type shellType = Type.GetTypeFromProgID("WScript.Shell", true);
         object shell = Activator.CreateInstance(shellType);
         object shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { link });
@@ -35,17 +42,18 @@ public static class BroodInstaller {
             new [] { "TargetPath", Path.Combine(destination, "Launch-Brood-Standalone.cmd") },
             new [] { "WorkingDirectory", destination },
             new [] { "IconLocation", Path.Combine(destination, "s25client.exe") + ",0" },
-            new [] { "Description", "Play Brood Swarm release 19" } })
+            new [] { "Description", "Play " + productName } })
             t.InvokeMember(pair[0], BindingFlags.SetProperty, null, shortcut, new object[] { pair[1] });
         t.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
         System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shortcut);
         System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell);
         return link;
     }
-    static bool ChooseFolders(string defaultDestination, out string source, out string destination, out bool shortcut) {
+    static bool ChooseFolders(string productName, string defaultDestination, out string source, out string destination, out bool shortcut) {
         Application.EnableVisualStyles();
         using (var form = new Form()) {
-            form.Text = "Install Brood Swarm v28";
+            var folderName = Path.GetFileName(defaultDestination);
+            form.Text = "Install " + productName;
             form.ClientSize = new Size(700, 390);
             form.FormBorderStyle = FormBorderStyle.FixedDialog;
             form.MaximizeBox = false; form.MinimizeBox = false; form.StartPosition = FormStartPosition.CenterScreen;
@@ -59,12 +67,12 @@ public static class BroodInstaller {
             sourceBrowse.Click += delegate { using(var d=new FolderBrowserDialog()) { d.Description="SOURCE: choose your existing RTTR / Settlers II folder (DATA and GFX)."; d.ShowNewFolderButton=false; if(d.ShowDialog(form)==DialogResult.OK) sourceBox.Text=d.SelectedPath; } };
             form.Controls.Add(sourceBrowse);
             form.Controls.Add(new Label { Left=24, Top=140, Width=650, Height=24, Text="2. DESTINATION — where the NEW Brood game will be installed" });
-            form.Controls.Add(new Label { Left=24, Top=168, Width=650, Height=36, Text="Enter a new folder, or choose its parent with Browse. Browse adds a Brood-v28 subfolder." });
+            form.Controls.Add(new Label { Left=24, Top=168, Width=650, Height=36, Text="Enter a new folder, or choose its parent with Browse. Browse adds a " + folderName + " subfolder." });
             form.Controls.Add(destinationBox);
             var destBrowse = new Button { Left=576, Top=208, Width=100, Text="Browse…" };
-            destBrowse.Click += delegate { using(var d=new FolderBrowserDialog()) { d.Description="DESTINATION parent: Brood-v28 will be created inside the folder you select."; if(d.ShowDialog(form)==DialogResult.OK) destinationBox.Text=Path.Combine(d.SelectedPath,"Brood-v28"); } };
+            destBrowse.Click += delegate { using(var d=new FolderBrowserDialog()) { d.Description="DESTINATION parent: " + folderName + " will be created inside the folder you select."; if(d.ShowDialog(form)==DialogResult.OK) destinationBox.Text=Path.Combine(d.SelectedPath,folderName); } };
             form.Controls.Add(destBrowse);
-            var desktop = new CheckBox { Left=24, Top=260, Width=650, Text="Create a desktop shortcut: Brood Swarm v28", Checked=true };
+            var desktop = new CheckBox { Left=24, Top=260, Width=650, Text="Create a desktop shortcut: " + productName, Checked=true };
             form.Controls.Add(desktop);
             var install = new Button { Left=446, Top=330, Width=110, Text="Install" };
             install.Click += delegate {
@@ -137,8 +145,9 @@ public static class BroodInstaller {
             var manifest = Json.Deserialize<PackageManifest>(File.ReadAllText(Path.Combine(packageRoot, "package-manifest.json"), Encoding.UTF8));
             if (manifest == null || manifest.schema != 1 || manifest.files == null || manifest.files.Length == 0 || manifest.requiredGameFiles == null)
                 throw new InvalidDataException("Invalid package manifest.");
-            Console.WriteLine("Brood Swarm " + manifest.release + " - separate installation");
-            if (interactive && !ChooseFolders(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BroodSwarm", manifest.folderName), out source, out destination, out desktopShortcut)) return 0;
+            var productName = ProductName(manifest.release);
+            Console.WriteLine(productName + " - separate installation");
+            if (interactive && !ChooseFolders(productName, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BroodSwarm", manifest.folderName), out source, out destination, out desktopShortcut)) return 0;
             if (String.IsNullOrEmpty(source)) throw new ArgumentException("--source is required.");
             source = Full(source);
             string gameData = new [] { source, Path.Combine(source, "S2") }.FirstOrDefault(p => Directory.Exists(Path.Combine(p, "DATA")) && Directory.Exists(Path.Combine(p, "GFX")));
@@ -213,7 +222,7 @@ public static class BroodInstaller {
             Console.WriteLine("All multiplayer participants need this same release.");
             string shortcutMessage = "Desktop shortcut was not requested.";
             if(desktopShortcut) {
-                try { shortcutMessage = "Desktop shortcut: " + CreateShortcut(destination, shortcutDirectory); }
+                try { shortcutMessage = "Desktop shortcut: " + CreateShortcut(destination, shortcutDirectory, productName); }
                 catch(Exception e) { shortcutMessage = "Game installed, but the desktop shortcut could not be created: " + e.Message + "\nUse Launch-Brood-Standalone.cmd in the installed folder."; }
             }
             Console.WriteLine(shortcutMessage);
