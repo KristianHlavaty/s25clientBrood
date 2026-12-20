@@ -1,4 +1,4 @@
-# Brood Swarm v26
+# Brood Swarm v28
 
 This branch contains the standalone Brood client ported to upstream ae98f3f488e688a8d0826e9306087fd374a3c23e. It includes the five original nations and Brood Swarm. Brood uses Roman gameplay with its own graphics, animations, portraits and building entrances.
 
@@ -8,11 +8,11 @@ Clone with submodules and follow the platform build instructions in the reposito
 git clone --branch master --recurse-submodules https://github.com/KristianHlavaty/s25clientBrood.git
 ```
 
-Disable the upstream updater with `-DRTTR_BUILD_UPDATER=OFF`. Keep the complete data/RTTR tree, including brood-standalone and the addon overrides. Supply your own Settlers II DATA and GFX. Use matching builds on every multiplayer peer. A normal Git build can report a different revision from the packaged v26 release.
+Disable the upstream updater with `-DRTTR_BUILD_UPDATER=OFF`. Keep the complete data/RTTR tree, including brood-standalone and the addon overrides. Supply your own Settlers II DATA and GFX. Use matching builds on every multiplayer peer. A normal Git build can report a different revision from the packaged release.
 
-The Windows installer source requires a separately prepared package manifest and payload. The [v26 changes](CHANGELOG.md) describe the last placement update. Earlier graphics and naval changes are included in the branch.
+The Windows installer source requires a separately prepared package manifest and payload. See the [changelog](CHANGELOG.md) for the ship and building placement changes.
 
-The original v26 build passed 448 tests and two 20,000-frame multiplayer runs on one PC with mock graphics. Live worker entrance checks remain unconfirmed.
+The v28 placement trial used in-game summer and winter road loops on flat ground. Winery and Storehouse moved. Tannery and Sawmill were checked without moving them.
 
 ## Regression tests
 

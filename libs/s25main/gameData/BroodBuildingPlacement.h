@@ -10,7 +10,7 @@ inline DrawPoint BroodBuildingOffset(Nation nation, BuildingType type)
     {
         case BuildingType::Barracks: return {5, 5};
         case BuildingType::Skinner: return {5, 5};
-        case BuildingType::Winery: return {3, 3};
+        case BuildingType::Winery: return {7, 7};
         case BuildingType::Tannery: return {4, 4};
         case BuildingType::CoalMine: return {6, 6};
         case BuildingType::LeatherWorks: return {3, 3};
@@ -20,7 +20,7 @@ inline DrawPoint BroodBuildingOffset(Nation nation, BuildingType type)
         case BuildingType::Armory: return {4, 4};
         case BuildingType::Metalworks: return {2, 2};
         case BuildingType::Ironsmelter: return {1, 1};
-        case BuildingType::Storehouse: return {5, 5};
+        case BuildingType::Storehouse: return {7, 8};
         default: return {0, 0};
     }
 }

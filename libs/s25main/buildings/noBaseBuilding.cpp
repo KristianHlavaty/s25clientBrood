@@ -180,7 +180,9 @@ Position noBaseBuilding::getDoorPoint()
         if(bldType_ == BuildingType::PigFarm) return Position(-10, -10);
         if(bldType_ == BuildingType::DonkeyBreeder) return Position(-2, -6);
         const auto shift = BroodBuildingOffset(nation, bldType_);
-        if(shift.y != 0) return Position(CalcDoorPointX(shift.y), shift.y);
+        // Keep the Storehouse sill one pixel left of the slope-adjusted road center.
+        if(shift.y != 0)
+            return Position(CalcDoorPointX(shift.y) + shift.x - shift.y, shift.y);
     }
     return Position(getDoorPointX(), getDoorPointY());
 }

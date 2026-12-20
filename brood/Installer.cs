@@ -24,9 +24,9 @@ public class PackageManifest {
 public static class BroodInstaller {
     static string CreateShortcut(string destination, string desktop) {
         Directory.CreateDirectory(desktop);
-        string link = Path.Combine(desktop, "Brood Swarm v26.lnk");
+        string link = Path.Combine(desktop, "Brood Swarm v28.lnk");
         int suffix = 2;
-        while (File.Exists(link)) link = Path.Combine(desktop, "Brood Swarm v26 (" + suffix++ + ").lnk");
+        while (File.Exists(link)) link = Path.Combine(desktop, "Brood Swarm v28 (" + suffix++ + ").lnk");
         Type shellType = Type.GetTypeFromProgID("WScript.Shell", true);
         object shell = Activator.CreateInstance(shellType);
         object shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { link });
@@ -45,7 +45,7 @@ public static class BroodInstaller {
     static bool ChooseFolders(string defaultDestination, out string source, out string destination, out bool shortcut) {
         Application.EnableVisualStyles();
         using (var form = new Form()) {
-            form.Text = "Install Brood Swarm v26";
+            form.Text = "Install Brood Swarm v28";
             form.ClientSize = new Size(700, 390);
             form.FormBorderStyle = FormBorderStyle.FixedDialog;
             form.MaximizeBox = false; form.MinimizeBox = false; form.StartPosition = FormStartPosition.CenterScreen;
@@ -59,12 +59,12 @@ public static class BroodInstaller {
             sourceBrowse.Click += delegate { using(var d=new FolderBrowserDialog()) { d.Description="SOURCE: choose your existing RTTR / Settlers II folder (DATA and GFX)."; d.ShowNewFolderButton=false; if(d.ShowDialog(form)==DialogResult.OK) sourceBox.Text=d.SelectedPath; } };
             form.Controls.Add(sourceBrowse);
             form.Controls.Add(new Label { Left=24, Top=140, Width=650, Height=24, Text="2. DESTINATION — where the NEW Brood game will be installed" });
-            form.Controls.Add(new Label { Left=24, Top=168, Width=650, Height=36, Text="Enter a new folder, or choose its parent with Browse. Browse adds a Brood-v26 subfolder." });
+            form.Controls.Add(new Label { Left=24, Top=168, Width=650, Height=36, Text="Enter a new folder, or choose its parent with Browse. Browse adds a Brood-v28 subfolder." });
             form.Controls.Add(destinationBox);
             var destBrowse = new Button { Left=576, Top=208, Width=100, Text="Browse…" };
-            destBrowse.Click += delegate { using(var d=new FolderBrowserDialog()) { d.Description="DESTINATION parent: Brood-v26 will be created inside the folder you select."; if(d.ShowDialog(form)==DialogResult.OK) destinationBox.Text=Path.Combine(d.SelectedPath,"Brood-v26"); } };
+            destBrowse.Click += delegate { using(var d=new FolderBrowserDialog()) { d.Description="DESTINATION parent: Brood-v28 will be created inside the folder you select."; if(d.ShowDialog(form)==DialogResult.OK) destinationBox.Text=Path.Combine(d.SelectedPath,"Brood-v28"); } };
             form.Controls.Add(destBrowse);
-            var desktop = new CheckBox { Left=24, Top=260, Width=650, Text="Create a desktop shortcut: Brood Swarm v26", Checked=true };
+            var desktop = new CheckBox { Left=24, Top=260, Width=650, Text="Create a desktop shortcut: Brood Swarm v28", Checked=true };
             form.Controls.Add(desktop);
             var install = new Button { Left=446, Top=330, Width=110, Text="Install" };
             install.Click += delegate {

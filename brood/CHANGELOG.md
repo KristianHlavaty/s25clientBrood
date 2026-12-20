@@ -1,3 +1,9 @@
+# Brood v28 road clearance and ship headings
+
+- Move the Winery 4 pixels right and 4 down, and the Storehouse 2 right and 3 down. Keep the entrances, work positions and seasonal building layers aligned, including the wine addon.
+- Correct northwest and northeast ship headings using the original hull colors. Update the moving and stationary contact shadows.
+- Keep Tannery and Sawmill positions unchanged. Use matching v28 clients for multiplayer.
+
 # Brood v26 building access corrections — 22 November 2026
 
 Thirteen confirmed ground contacts corrected by intact translation, with matching door, work, sign and flag anchors. Barracks/skinner/storehouse +5,+5; coal mine/slaughterhouse +6,+6; tannery/armory +4,+4; winery/leatherworks +3,+3; hunter/metalworks +2,+2; fishery/iron smelter +1,+1. Enabled addon overrides match. Floating production signs remounted on the shell. Brewery/shipyard v25, accepted sawmill23, original woodcutter and all naval fixes retained.

@@ -867,9 +867,9 @@ BOOST_FIXTURE_TEST_CASE(BroodAllBuildingVisualEntrancesPreserveSave, BroodAllPla
       BuildingType::Fishery, BuildingType::Slaughterhouse, BuildingType::Hunter, BuildingType::Armory,
       BuildingType::Metalworks, BuildingType::Ironsmelter, BuildingType::Storehouse,
       BuildingType::PigFarm, BuildingType::DonkeyBreeder, BuildingType::Well};
-    const std::array<Position, 16> entries = {Position(5,5),Position(5,5),Position(3,3),Position(4,4),
+    const std::array<Position, 16> entries = {Position(5,5),Position(5,5),Position(7,7),Position(4,4),
       Position(6,6),Position(3,3),Position(1,1),Position(6,6),Position(2,2),Position(4,4),
-      Position(2,2),Position(1,1),Position(5,5),Position(-10,-10),Position(-2,-6),Position(7,-4)};
+      Position(2,2),Position(1,1),Position(7,8),Position(-10,-10),Position(-2,-6),Position(7,-4)};
     for(unsigned i=0;i<types.size();++i)
     {
         const MapPoint pt(3+4*(i%7),4+6*(i/7));
