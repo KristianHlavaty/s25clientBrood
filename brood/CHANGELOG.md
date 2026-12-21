@@ -1,3 +1,10 @@
+# Brood v33 Greenland Wildlife
+
+- Refresh all eight Greenland animals with softer outlines, clearer silhouettes and more consistent colours as they turn. Each animal has eight movement frames and four collapse frames in six directions.
+- Give Horn Bastion a continuous shell with curved seams and forward-curving horns. It replaces the polar bear in scenarios that place one on snow. Ordinary and random maps omit polar bears.
+- Keep hunting, spawning and other game rules unchanged.
+- Use v33 on all multiplayer computers.
+
 # Brood v32 Frostbloom
 
 - Enable Brood environment graphics on Winter maps for tundra, mountains, snow, ice, water, roads and matching lobby and in-game maps. Narrow the transitions between terrain types.
