@@ -169,6 +169,7 @@ public:
         return animal_cache[species][dir][ANIMAL_MAX_ANIMATION_STEPS + step];
     }
 
+    glSmartBitmap broodBakeryShell; // Finished walls with empty shelf and unlit oven
     struct BuildingSprites
     {
         glSmartBitmap building, skeleton, door;

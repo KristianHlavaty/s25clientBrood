@@ -6,6 +6,7 @@
 #include "FOWObjects.h"
 #include "GamePlayer.h"
 #include "Loader.h"
+#include "buildings/DrawBuildingSite.h"
 #include "SerializedGameData.h"
 #include "Ware.h"
 #include "figures/nofBuilder.h"
@@ -201,29 +202,7 @@ void noBuildingSite::draw(DrawPoint drawPt)
         for(unsigned char i = 0; i < stones; ++i)
             LOADER.getWareStackTex(GoodType::Stones)->drawFull(doorPos + DrawPoint(8, -12 - i * 4));
 
-        // bis dahin gebautes Haus zeichnen
-
-        // Rohbau
-
-        // ausrechnen, wie weit er ist
-        unsigned progressRaw, progressBld;
-        unsigned maxProgressRaw, maxProgressBld;
-
-        if(BUILDING_COSTS[bldType_].stones)
-        {
-            // Haus besteht aus Steinen und Brettern
-            maxProgressRaw = BUILDING_COSTS[bldType_].boards * 8;
-            maxProgressBld = BUILDING_COSTS[bldType_].stones * 8;
-        } else
-        {
-            // Haus besteht nur aus Brettern, dann 50:50
-            maxProgressBld = maxProgressRaw = BUILDING_COSTS[bldType_].boards * 4;
-        }
-        progressRaw = std::min<unsigned>(build_progress, maxProgressRaw);
-        progressBld = ((build_progress > maxProgressRaw) ? (build_progress - maxProgressRaw) : 0);
-
-        LOADER.building_cache[nation][bldType_].skeleton.drawPercent(drawPt, progressRaw * 100 / maxProgressRaw);
-        LOADER.building_cache[nation][bldType_].building.drawPercent(drawPt, progressBld * 100 / maxProgressBld);
+        drawBuildingSite(drawPt, nation, bldType_, build_progress);
     }
 }
 

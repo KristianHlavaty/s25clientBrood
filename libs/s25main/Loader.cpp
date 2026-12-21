@@ -832,6 +832,7 @@ bool Loader::loadResources(const std::vector<ResourceId>& resources)
 
 void Loader::fillCaches()
 {
+    broodBakeryShell.reset();
     stp = std::make_unique<glTexturePacker>();
 
     // Animals
@@ -944,6 +945,16 @@ void Loader::fillCaches()
                 sprites.door.add(getNationImage(nation, 250 + 5 * rttr::enumCast(type) + 4));
             }
 
+            if(IsBroodNation(nation) && type == BuildingType::Bakery)
+            {
+                // Optional extra frame after the Brood ship sprites in each seasonal archive.
+                if(auto* shell = dynamic_cast<glArchivItem_Bitmap*>(getNationImageN(nation, 1256)))
+                {
+                    broodBakeryShell.add(shell);
+                    addBuildingShadow(broodBakeryShell, shell, nullptr);
+                    stp->add(broodBakeryShell);
+                }
+            }
             stp->add(sprites.building);
             stp->add(sprites.skeleton);
             stp->add(sprites.door);

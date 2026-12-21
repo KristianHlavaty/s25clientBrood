@@ -1,3 +1,9 @@
+# Brood v30 Folded Wings bakery
+
+- Replace the Brood bakery in summer and winter, including its icon and construction frame. The entrance faces the flag road, and the baker walks from the threshold to the side oven and back.
+- Build the walls from the ground up before the roof closes. An extra seasonal sprite at index 1256 keeps the shelf empty and the oven cold until completion. The same construction stages appear in fog of war.
+- Keep the Greenland environment setting independent of the bakery. Use matching v30 clients for multiplayer.
+
 # Brood v29 Greenland environment
 
 - Add an optional match setting for Brood terrain, obsidian mountains, shores, water, roads and matching minimap colors.

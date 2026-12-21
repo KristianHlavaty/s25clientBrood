@@ -4,6 +4,7 @@
 
 #include "FOWObjects.h"
 #include "Loader.h"
+#include "buildings/DrawBuildingSite.h"
 #include "SerializedGameData.h"
 #include "buildings/noBaseBuilding.h"
 #include "ogl/glArchivItem_Bitmap.h"
@@ -77,29 +78,7 @@ void fowBuildingSite::draw(DrawPoint drawPt) const
         LOADER.getNationImage(nation, 455)->drawFull(drawPt, FOW_DRAW_COLOR);
         LOADER.getNationImage(nation, 456)->drawFull(drawPt, COLOR_SHADOW);
 
-        // bis dahin gebautes Haus zeichnen
-
-        // ausrechnen, wie weit er ist
-        unsigned progressRaw, progressBld;
-        unsigned maxProgressRaw, maxProgressBld;
-
-        if(BUILDING_COSTS[type].stones)
-        {
-            // Haus besteht aus Steinen und Brettern
-            maxProgressRaw = BUILDING_COSTS[type].boards * 8;
-            maxProgressBld = BUILDING_COSTS[type].stones * 8;
-        } else
-        {
-            // Haus besteht nur aus Brettern, dann 50:50
-            maxProgressBld = maxProgressRaw = BUILDING_COSTS[type].boards * 4;
-        }
-        progressRaw = std::min<unsigned>(build_progress, maxProgressRaw);
-        progressBld = ((build_progress > maxProgressRaw) ? (build_progress - maxProgressRaw) : 0);
-
-        LOADER.building_cache[nation][type].skeleton.drawPercent(drawPt, progressRaw * 100 / maxProgressRaw,
-                                                                 FOW_DRAW_COLOR);
-        LOADER.building_cache[nation][type].building.drawPercent(drawPt, progressBld * 100 / maxProgressBld,
-                                                                 FOW_DRAW_COLOR);
+        drawBuildingSite(drawPt, nation, type, build_progress, FOW_DRAW_COLOR);
     }
 }
 

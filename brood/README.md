@@ -1,8 +1,8 @@
-# Brood Swarm v29
+# Brood Swarm v30
 
 This branch contains the standalone Brood client ported to upstream ae98f3f488e688a8d0826e9306087fd374a3c23e. It includes the five original nations and Brood Swarm. Brood uses Roman gameplay with its own graphics, animations, portraits and building entrances.
 
-On a Greenland map, the host can enable **Brood environment graphics** under Addons → Change Settings, then select Use and Apply. This optional setting starts off and applies to all nations without changing game rules. Use v29 on all multiplayer computers.
+On a Greenland map, the host can enable **Brood environment graphics** under Addons → Change Settings, then select Use and Apply. This optional setting starts off and applies to all nations without changing game rules. Use v30 on all multiplayer computers.
 
 Clone with submodules and follow the platform build instructions in the repository README.
 
@@ -12,7 +12,7 @@ git clone --branch master --recurse-submodules https://github.com/KristianHlavat
 
 Disable the upstream updater with `-DRTTR_BUILD_UPDATER=OFF`. Keep the complete data/RTTR tree, including brood-standalone and the addon overrides. Supply your own Settlers II DATA and GFX. Use matching builds on every multiplayer peer. A normal Git build can report a different revision from the packaged release.
 
-The Windows installer source requires a separately prepared package manifest and payload. See the [changelog](CHANGELOG.md) for the ship and building placement changes.
+The Windows installer source requires a separately prepared package manifest and payload. See the [changelog](CHANGELOG.md) for the bakery, ship and building placement changes.
 
 The v28 placement trial used in-game summer and winter road loops on flat ground. Winery and Storehouse moved. Tannery and Sawmill were checked without moving them.
 

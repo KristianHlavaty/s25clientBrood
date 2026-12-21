@@ -22,10 +22,12 @@ nofBaker::nofBaker(SerializedGameData& sgd, const unsigned obj_id) : nofWorkman(
 
 void nofBaker::drawWorking(DrawPoint drawPt)
 {
+    // The Brood work frames place the feet three pixels right of the sprite origin.
+    // Start the walk at the road node and finish with the peel inside the side oven.
     constexpr helpers::EnumArray<DrawPoint, Nation> workOffset = {{{40, -4}, {-16, 8}, {-5, 9}, {-8, 7}, {-16, 8},
    {},
    {},
-   {22, 1}}};
+   {27, 3}}};
     constexpr helpers::EnumArray<std::array<DrawPoint, 8>, Nation> walkOffsets = {
       {// nation, step
        {{{10, 10}, {17, 12}, {24, 14}, {32, 14}, {34, 9}, {36, 4}, {38, -1}, {40, -4}}},
@@ -35,7 +37,7 @@ void nofBaker::drawWorking(DrawPoint drawPt)
        {{{9, 11}, {11, 13}, {7, 17}, {3, 20}, {-1, 17}, {-5, 14}, {-9, 12}, {-13, 10}}},
    {},
    {},
-   {{{8, 8}, {10, 10}, {12, 11}, {14, 11}, {16, 9}, {18, 6}, {20, 3}, {22, 1}}}}};
+   {{{0, 0}, {3, 3}, {7, 7}, {12, 9}, {17, 9}, {22, 7}, {26, 5}, {30, 3}}}}};
     constexpr helpers::EnumArray<std::array<Direction, 6>, Nation> walkdirection = {
       {{Direction::East, Direction::East, Direction::NorthEast, Direction::SouthWest, Direction::West, Direction::West},
        {Direction::SouthEast, Direction::SouthWest, Direction::West, Direction::East, Direction::NorthEast,
