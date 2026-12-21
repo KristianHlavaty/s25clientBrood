@@ -1,3 +1,9 @@
+# Brood v29 Greenland environment
+
+- Add an optional match setting for Brood terrain, obsidian mountains, shores, water, roads and matching minimap colors.
+- Update trees, stumps, fields, harvested crops and landscape objects on Greenland.
+- Add directional movement and collapse animations for eight wildlife types. Domestic animals retain their original artwork.
+
 # Brood v28 road clearance and ship headings
 
 - Move the Winery 4 pixels right and 4 down, and the Storehouse 2 right and 3 down. Keep the entrances, work positions and seasonal building layers aligned, including the wine addon.

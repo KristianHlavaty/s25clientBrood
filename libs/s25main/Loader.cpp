@@ -56,6 +56,7 @@
 #include <chrono>
 #include <cstdio>
 #include <iomanip>
+#include <iterator>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
@@ -95,6 +96,14 @@ glArchivItem_Bitmap* Loader::getImageN(const ResourceId& file, unsigned nr)
 
 ITexture* Loader::getTextureN(const ResourceId& file, unsigned nr)
 {
+    // Static decorations and harvested vines use ITexture, including scripted
+    // player images which cannot be downcast to a regular bitmap.
+    if(!broodObjects_.empty())
+    {
+        const auto it = broodObjects_.find({file, nr});
+        if(it != broodObjects_.end())
+            return it->second.get();
+    }
     return convertChecked<ITexture*>(files_[file].archive[nr]);
 }
 
@@ -194,11 +203,21 @@ glArchivItem_Bitmap_Player* Loader::getNationPlayerImage(Nation nation, unsigned
 
 glArchivItem_Bitmap* Loader::getMapImage(unsigned nr)
 {
+    if(nr < broodEnvironment_.size() && broodEnvironment_[nr])
+        return broodEnvironment_[nr].get();
     return convertChecked<glArchivItem_Bitmap*>(map_gfx->get(nr));
+}
+
+glArchivItem_Bitmap* Loader::getEnvironmentImage(const ResourceId& file, unsigned nr)
+{
+    const auto it = broodObjects_.find({file, nr});
+    return it == broodObjects_.end() ? getImageN(file, nr) : it->second.get();
 }
 
 ITexture* Loader::getMapTexture(unsigned nr)
 {
+    if(nr < broodEnvironment_.size() && broodEnvironment_[nr])
+        return broodEnvironment_[nr].get();
     return convertChecked<ITexture*>(map_gfx->get(nr));
 }
 
@@ -436,6 +455,8 @@ void Loader::loadDummyMapFiles()
             map.set(i, std::move(bmp));
         };
     };
+    broodEnvironment_.clear();
+    broodObjects_.clear();
     map_gfx = &map;
 
     // Some ID ranges as found in map_0_z.lst
@@ -476,6 +497,158 @@ void Loader::loadDummySoundFiles()
 }
 
 namespace {
+// Match only known PAL5 leaf, blossom and granite colors. Keep bark, outlines, shadows,
+// transparency and any custom colors from user overrides unchanged.
+using PaletteRamp = std::array<libsiedler2::ColorRGB, 8>;
+constexpr PaletteRamp green = {{{0, 63, 23}, {7, 87, 23}, {15, 111, 19}, {39, 135, 27},
+                             {75, 159, 43}, {115, 183, 63}, {155, 207, 87}, {203, 235, 115}}};
+constexpr PaletteRamp plum = {{{52, 28, 54}, {75, 40, 74}, {101, 55, 94}, {129, 72, 108},
+                            {157, 94, 117}, {184, 122, 129}, {214, 157, 135}, {235, 193, 148}}};
+constexpr PaletteRamp teal = {{{18, 42, 52}, {24, 61, 72}, {35, 83, 89}, {50, 105, 107},
+                            {74, 129, 125}, {109, 151, 132}, {151, 174, 136}, {201, 202, 152}}};
+constexpr PaletteRamp amber = {{{57, 34, 42}, {81, 47, 49}, {106, 62, 54}, {135, 82, 62},
+                             {166, 106, 68}, {192, 137, 83}, {216, 170, 110}, {239, 202, 144}}};
+
+constexpr PaletteRamp graniteGrey = {{{35, 39, 35}, {55, 63, 55}, {79, 87, 79}, {107, 111, 107},
+                                   {131, 139, 131}, {159, 163, 159}, {183, 187, 183}, {211, 215, 211}}};
+constexpr PaletteRamp graniteSun = {{{99, 87, 75}, {115, 103, 87}, {135, 123, 107}, {159, 147, 131},
+                                  {179, 167, 151}, {199, 191, 175}, {219, 211, 199}, {243, 235, 223}}};
+constexpr PaletteRamp slate = {{{37, 29, 47}, {59, 49, 73}, {82, 70, 97}, {109, 94, 122},
+                             {141, 121, 151}, {166, 149, 176}, {195, 176, 199}, {219, 207, 220}}};
+constexpr PaletteRamp roseGold = {{{91, 67, 87}, {119, 87, 102}, {144, 106, 113}, {170, 127, 125},
+                                {192, 151, 139}, {216, 177, 152}, {233, 202, 174}, {250, 229, 207}}};
+
+// Retain the yellow grain heads, timber and fruit by mapping only the green leaf ramp.
+constexpr PaletteRamp grain = {{{55, 27, 49}, {82, 39, 67}, {110, 53, 78}, {147, 73, 89},
+                                {184, 98, 98}, {211, 133, 111}, {235, 169, 123}, {251, 205, 150}}};
+constexpr PaletteRamp vine = {{{22, 32, 45}, {31, 54, 68}, {42, 78, 89}, {57, 107, 108},
+                               {86, 142, 131}, {131, 171, 148}, {177, 200, 167}, {217, 222, 181}}};
+// Shore rocks and mission ruins also use PAL5's olive shades.
+constexpr libsiedler2::ColorRGB olive[] = {{19, 51, 0}, {23, 59, 0}, {31, 71, 0}, {39, 79, 0}, {47, 91, 7},
+                                           {55, 103, 7}, {67, 115, 11}, {75, 123, 15}, {91, 135, 19}, {103, 147, 23},
+                                           {115, 159, 31}, {127, 167, 35}, {139, 179, 43}, {151, 191, 51}, {167, 203, 59}};
+static_assert(std::size(olive) <= 2 * teal.size());
+enum class SpriteKind { Foliage, Blossom, Granite, Moss };
+
+std::unique_ptr<glArchivItem_Bitmap> tintEnvironment(const glArchivItem_Bitmap& source, const PaletteRamp& ramp,
+                                                    SpriteKind kind)
+{
+    libsiedler2::PixelBufferBGRA pixels(source.getWidth(), source.getHeight());
+    if(source.print(pixels))
+        return nullptr;
+    bool changed = false;
+    for(auto& pixel : pixels.getPixels())
+    {
+        if(!pixel.getAlpha())
+            continue;
+        const libsiedler2::ColorRGB color = pixel;
+        const auto replace = [&](const PaletteRamp& from, const PaletteRamp& to) {
+            const auto it = std::find(from.begin(), from.end(), color);
+            if(it == from.end())
+                return false;
+            pixel = libsiedler2::ColorBGRA(to[it - from.begin()], pixel.getAlpha());
+            changed = true;
+            return true;
+        };
+        if(kind == SpriteKind::Granite)
+        {
+            if(!replace(graniteGrey, slate))
+                replace(graniteSun, roseGold);
+        } else if(kind == SpriteKind::Moss)
+        {
+            if(replace(green, ramp))
+                continue;
+            const auto shade = std::find(std::begin(olive), std::end(olive), color);
+            if(shade == std::end(olive))
+                continue;
+            pixel = libsiedler2::ColorBGRA(ramp[(shade - std::begin(olive)) / 2], pixel.getAlpha());
+            changed = true;
+        } else if(!replace(green, ramp) && kind == SpriteKind::Blossom)
+        {
+            constexpr libsiedler2::ColorRGB blossom[] = {{91, 15, 7}, {135, 0, 0}, {195, 35, 35},
+                                                         {223, 99, 99}, {255, 179, 179}};
+            const auto petal = std::find(std::begin(blossom), std::end(blossom), color);
+            if(petal == std::end(blossom))
+                continue;
+            pixel = libsiedler2::ColorBGRA(amber[1 + (petal - blossom) * 3 / 2], pixel.getAlpha());
+            changed = true;
+        }
+    }
+    if(!changed)
+        return nullptr;
+    auto result = std::make_unique<glArchivItem_Bitmap_Raw>();
+    if(result->create(pixels))
+        return nullptr;
+    result->setNx(source.getNx());
+    result->setNy(source.getNy());
+    return result;
+}
+
+// RGBA frames include their own contact shadows. Rows follow Direction directly,
+// unlike stock MAP sprites which begin with East. Columns 8..11 are the collapse.
+constexpr helpers::EnumArray<ResourceId, Species> wildlifeSheets{
+  {"bro_faun0", "bro_faun1", "bro_faun2", "bro_faun3", "bro_faun4", "bro_faun5", "bro_faun6", "bro_faun7"}};
+constexpr unsigned wildlifeFrames = ANIMAL_MAX_ANIMATION_STEPS + Loader::broodDeathSteps;
+constexpr unsigned wildlifeCell = 64;
+
+void cacheWildlife(const glArchivItem_Bitmap& sheet, Loader::AnimalAnimationSprites& sprites, glTexturePacker& packer)
+{
+    for(const auto dir : helpers::EnumRange<Direction>{})
+    {
+        for(unsigned frame = 0; frame < wildlifeFrames; ++frame)
+        {
+            libsiedler2::PixelBufferBGRA pixels(wildlifeCell, wildlifeCell);
+            auto image = std::make_unique<glArchivItem_Bitmap_Raw>();
+            if(sheet.print(pixels, nullptr, 0, 0, frame * wildlifeCell, rttr::enumCast(dir) * wildlifeCell,
+                           wildlifeCell, wildlifeCell)
+               || image->create(pixels))
+                throw std::runtime_error("Invalid Brood animal sprite");
+            image->setNx(32);
+            image->setNy(48);
+            auto& sprite = sprites[dir][frame];
+            sprite.add(std::move(image));
+            packer.add(sprite);
+        }
+    }
+}
+
+void loadBroodEnvironment(libsiedler2::Archiv& map, std::vector<std::unique_ptr<glArchivItem_Bitmap>>& images)
+{
+    images.resize(562);
+    const auto tint = [&](unsigned id, const PaletteRamp& ramp, SpriteKind kind = SpriteKind::Foliage) {
+        if(const auto* source = dynamic_cast<const glArchivItem_Bitmap*>(map.get(id)))
+            images[id] = tintEnvironment(*source, ramp, kind);
+    };
+    // Match tree_cache layout, including saplings and falling frames.
+    constexpr const PaletteRamp* trees[] = {&plum, &teal, &plum, &teal, &amber, &plum, &amber, &plum, &teal};
+    for(unsigned species = 0; species < std::size(trees); ++species)
+        for(unsigned frame = 0; frame < 15; ++frame)
+            tint(200 + species * 15 + frame, *trees[species],
+                 species == 7 ? SpriteKind::Blossom : SpriteKind::Foliage);
+
+    // Two granite shapes, six depletion stages each.
+    for(unsigned id = 516; id < 528; ++id)
+        tint(id, slate, SpriteKind::Granite);
+
+    // Small mossy rocks and debris use the same green as foliage.
+    for(unsigned id = 500; id < 510; ++id)
+        tint(id, teal);
+    for(unsigned id = 550; id < 556; ++id)
+        tint(id, teal);
+    tint(559, teal);
+    // All felled trees leave the same stump and loose leaves. Keep its separate shadow (631).
+    tint(531, plum);
+    tint(511, teal, SpriteKind::Moss);
+    // Both field varieties include a fifth sprite left on the ground after harvest.
+    for(unsigned id = 532; id <= 541; ++id)
+        tint(id, grain);
+    tint(560, teal);
+    tint(561, teal);
+    // Nonblocking foliage, cacti, reeds and flowers from MapLoader.
+    for(const unsigned id : {510u, 512u, 513u, 514u, 515u, 542u, 543u, 544u, 545u, 546u, 556u, 557u, 558u})
+        tint(id, id % 2 ? teal : plum);
+}
+
 struct NationResourcesSource
 {
     bfs::path buildingsFilePath, iconsFilePath;
@@ -588,7 +761,37 @@ bool Loader::loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, co
     const bfs::path mapGFXFile = config_.expandPath(mapGfxPath);
     if(!load(mapGFXFile, pal5))
         return false;
-    map_gfx = &getArchive(ResourceId::make(mapGFXFile));
+    const auto mapId = ResourceId::make(mapGFXFile);
+    map_gfx = &getArchive(mapId);
+    broodEnvironment_.clear();
+    broodObjects_.clear();
+    if(!isWinterGFX && mapId == "map_0_z" && helpers::contains(enabledAddons, AddonId::BROOD_GRAPHICS))
+    {
+        for(const auto& id : wildlifeSheets)
+        {
+            if(!load(id, pal5))
+                return false;
+            const auto* sheet = getImageN(id, 0);
+            if(!sheet || sheet->getWidth() != wildlifeFrames * wildlifeCell || sheet->getHeight() != 6 * wildlifeCell)
+            {
+                logger_.write("Invalid Brood animal atlas %s\n") % id;
+                return false;
+            }
+        }
+        loadBroodEnvironment(*map_gfx, broodEnvironment_);
+        // The map and farm caches share these copies. Never modify the source archives.
+        const auto addObject = [&](const ResourceId& file, unsigned id, const PaletteRamp& ramp) {
+            if(const auto* source = dynamic_cast<const glArchivItem_Bitmap*>(getArchive(file).get(id)))
+                if(auto image = tintEnvironment(*source, ramp, SpriteKind::Moss))
+                    broodObjects_.emplace(std::make_pair(file, id), std::move(image));
+        };
+        for(unsigned id : {2u, 4u, 6u})
+            addObject("mis2bobs", id, teal);
+        addObject("mis5bobs", 4, plum);
+        for(auto type : {wineaddon::BobTypes::WINEGROWER_GRAPEFIELDS_ONE, wineaddon::BobTypes::WINEGROWER_GRAPEFIELDS_TWO})
+            for(unsigned stage = 0; stage < 5; ++stage)
+                addObject("wine_bobs", wineaddon::bobIndex[type] + stage, vine);
+    }
 
     isWinterGFX_ = isWinterGFX;
 
@@ -634,13 +837,21 @@ void Loader::fillCaches()
     // Animals
     for(const auto species : helpers::EnumRange<Species>{})
     {
+        auto& sprites = animal_cache[species];
+        for(auto& direction : sprites)
+            for(auto& frame : direction)
+                frame.reset();
+        if(usesBroodWildlife())
+        {
+            cacheWildlife(*getImageN(wildlifeSheets[species], 0), sprites, *stp);
+            continue;
+        }
+
         for(const auto dir : helpers::EnumRange<Direction>{})
         {
             for(const auto aniStep : helpers::range(ANIMALCONSTS[species].animation_steps))
             {
                 glSmartBitmap& bmp = getAnimalSprite(Species(species), dir, aniStep);
-
-                bmp.reset();
 
                 bmp.add(getMapImage(ANIMALCONSTS[species].walking_id
                                     + ANIMALCONSTS[species].animation_steps * rttr::enumCast(dir + 3u) + aniStep));
@@ -660,8 +871,6 @@ void Loader::fillCaches()
         }
 
         glSmartBitmap& bmp = getDeadAnimalSprite(species);
-
-        bmp.reset();
 
         if(ANIMALCONSTS[species].dead_id)
         {
@@ -1052,7 +1261,9 @@ void Loader::fillCaches()
         const unsigned char colorCount = 4;
 
         libsiedler2::ArchivItem_Palette* palette = getPaletteN("pal5");
-        auto* image = getMapImage(561);
+        // Cycle the original palette indices first. Quantizing the Brood foliage back
+        // into PAL5 would discard its custom colours.
+        auto* image = convertChecked<glArchivItem_Bitmap*>(map_gfx->get(561));
         auto* shadow = getMapImage(661);
 
         if((image) && (shadow) && (palette))
@@ -1089,7 +1300,13 @@ void Loader::fillCaches()
                 bitmap->setNx(image->getNx());
                 bitmap->setNy(image->getNy());
 
-                bmp.add(std::move(bitmap));
+                std::unique_ptr<glArchivItem_Bitmap> frame = std::move(bitmap);
+                if(!broodEnvironment_.empty())
+                {
+                    if(auto tinted = tintEnvironment(*frame, teal, SpriteKind::Foliage))
+                        frame = std::move(tinted);
+                }
+                bmp.add(std::move(frame));
                 bmp.addShadow(shadow);
 
                 stp->add(bmp);

@@ -43,6 +43,7 @@ BOOST_AUTO_TEST_CASE(BroodTwoProcessMultiplayer)
 {
     const char* role = std::getenv("RTTR_MP_ROLE");
     if(!role) { BOOST_TEST_MESSAGE("Opt-in: run run_multiplayer_v18.py"); return; }
+    const bool broodGraphics = std::getenv("RTTR_MP_BROOD_GRAPHICS") != nullptr;
     const bool host = std::string(role) == "host";
     const boost::filesystem::path root(std::getenv("RTTR_BROOD_TEST_ROOT"));
     const boost::filesystem::path user(std::getenv("RTTR_MP_USER"));
@@ -88,6 +89,7 @@ BOOST_AUTO_TEST_CASE(BroodTwoProcessMultiplayer)
                     auto ggs=lobby->getSettings();ggs.speed=GameSpeed::VeryFast;ggs.startWares=StartWares::ALot;
                     ggs.objective=GameObjective::None;ggs.randomStartPosition=false;
                     if(std::getenv("RTTR_MP_ADDONS")) for(auto addon:{AddonId::WINE,AddonId::LEATHER,AddonId::CHARBURNER,AddonId::CATAPULT_GRAPHICS}) ggs.setSelection(addon,1);
+                    ggs.setSelection(AddonId::BROOD_GRAPHICS, broodGraphics ? 1u : 0u);
                     ctrl.changeGlobalGameSettings(ggs);
                 }
                 configured=true;
@@ -97,7 +99,10 @@ BOOST_AUTO_TEST_CASE(BroodTwoProcessMultiplayer)
         }
         if(client.getState()==ClientState::Loading) client.gameLoaded();
         if(client.getState()==ClientState::Game) {
-            if(!started) { client.onGameStart();client.toggleHumanAIPlayer(AI::Info(AI::Type::Default,AI::Level::Hard)); if(host) client.setNewSpeed(std::chrono::milliseconds(1));started=true; }
+            if(!started) {
+                BOOST_REQUIRE(observer.game);
+                BOOST_TEST(observer.game->ggs_.isEnabled(AddonId::BROOD_GRAPHICS) == broodGraphics);
+                client.onGameStart();client.toggleHumanAIPlayer(AI::Info(AI::Type::Default,AI::Level::Hard)); if(host) client.setNewSpeed(std::chrono::milliseconds(1));started=true; }
             const unsigned gf=client.getGFNumber();
             if(gf!=lastGF) {
                 lastGF=gf;

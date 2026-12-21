@@ -4,6 +4,7 @@
 
 #include "noAnimal.h"
 #include "EventManager.h"
+#include "GameEvent.h"
 #include "LeatherLoader.h"
 #include "Loader.h"
 #include "SerializedGameData.h"
@@ -19,6 +20,7 @@
 #include "world/GameWorld.h"
 #include "gameData/TerrainDesc.h"
 #include "s25util/colors.h"
+#include <algorithm>
 
 namespace {
 auto& getAnimalRng()
@@ -73,8 +75,9 @@ void noAnimal::draw(DrawPoint drawPt)
             // Interpolieren zwischen beiden Knotenpunkten
             drawPt += calcWalkingRelative();
 
-            unsigned aniStep = GAMECLIENT.interpolate(ASCENT_ANIMATION_STEPS[getAscent()], current_ev)
-                               % ANIMALCONSTS[species].animation_steps;
+            const unsigned steps =
+              LOADER.usesBroodWildlife() ? ANIMAL_MAX_ANIMATION_STEPS : ANIMALCONSTS[species].animation_steps;
+            const unsigned aniStep = GAMECLIENT.interpolate(ASCENT_ANIMATION_STEPS[getAscent()], current_ev) % steps;
 
             // Zeichnen
             LOADER.getAnimalSprite(species, getCurMoveDir(), aniStep).draw(drawPt);
@@ -104,27 +107,24 @@ void noAnimal::draw(DrawPoint drawPt)
         }
         break;
         case State::Dead:
-        {
-            if(!LOADER.getDeadAnimalSprite(species).empty())
-            {
-                LOADER.getDeadAnimalSprite(species).draw(drawPt);
-            }
-        }
-        break;
         case State::Disappearing:
         {
-            // Alpha-Wert ausrechnen
-            unsigned char alpha = 0xFF - GAMECLIENT.interpolate(0xFF, current_ev);
-
-            // Gibts ein Leichenbild?
-            if(!LOADER.getDeadAnimalSprite(species).empty())
+            // Keep the last heading throughout collapse and fade. A duck enters
+            // Disappearing directly, so its collapse overlaps the start of fading.
+            const bool fading = state == State::Disappearing;
+            unsigned step = Loader::broodDeathSteps - 1;
+            if(LOADER.usesBroodWildlife() && current_ev && (!fading || !ANIMALCONSTS[species].dead_id))
             {
-                LOADER.getDeadAnimalSprite(species).draw(drawPt, setAlpha(COLOR_WHITE, alpha));
-            } else
-            {
-                // Stehend zeichnen
-                LOADER.getAnimalSprite(species, getCurMoveDir(), 0).draw(drawPt, setAlpha(COLOR_WHITE, alpha));
+                const unsigned elapsed = GAMECLIENT.interpolate(current_ev->length, current_ev);
+                step = std::min(step, elapsed / 3u);
             }
+            const auto alpha =
+              static_cast<unsigned char>(fading ? 255u - GAMECLIENT.interpolate(255u, current_ev) : 255u);
+            auto& corpse = LOADER.getDeadAnimalSprite(species, getCurMoveDir(), step);
+            if(!corpse.empty())
+                corpse.draw(drawPt, setAlpha(COLOR_WHITE, alpha));
+            else if(fading)
+                LOADER.getAnimalSprite(species, getCurMoveDir(), 0).draw(drawPt, setAlpha(COLOR_WHITE, alpha));
         }
         break;
     }

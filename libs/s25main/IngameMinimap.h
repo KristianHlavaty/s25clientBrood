@@ -33,6 +33,8 @@ class IngameMinimap : public Minimap
 
     std::vector<DrawnObject> dos;
 
+    const bool broodGreenland;
+
     /// Einzelne Dinge anzeigen oder nicht anzeigen
     bool territory; /// Länder der Spieler
     bool houses;    /// Häuser

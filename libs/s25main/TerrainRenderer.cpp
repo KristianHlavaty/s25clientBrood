@@ -3,7 +3,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "TerrainRenderer.h"
+#include "BroodWater.h"
+#include "GlobalGameSettings.h"
 #include "Loader.h"
+#include "addons/const_addons.h"
 #include "RttrForeachPt.h"
 #include "Settings.h"
 #include "drivers/VideoDriverWrapper.h"
@@ -12,6 +15,7 @@
 #include "helpers/containerUtils.h"
 #include "network/GameClient.h"
 #include "ogl/glArchivItem_Bitmap.h"
+#include "ogl/glArchivItem_Bitmap_Raw.h"
 #include "world/GameWorldBase.h"
 #include "world/GameWorldViewer.h"
 #include "world/MapGeometry.h"
@@ -19,10 +23,12 @@
 #include "gameData/TerrainDesc.h"
 #include "libsiedler2/Archiv.h"
 #include "libsiedler2/ArchivItem_PaletteAnimation.h"
+#include "libsiedler2/PixelBufferBGRA.h"
 #include "s25util/Log.h"
 #include <glad/glad.h>
 #include <boost/pointer_cast.hpp>
 #include <boost/range/adaptor/indexed.hpp>
+#include <algorithm>
 #include <cstdlib>
 #include <openglCfg.hpp>
 #include <set>
@@ -90,7 +96,145 @@ PointF TerrainRenderer::getNeighbourBorderPos(const MapPoint pt, const unsigned 
     return getBorderPos(t, triangle) + PointF(offset);
 }
 
-void TerrainRenderer::loadTextures(const WorldDescription& desc)
+// Preserve the original fringe silhouette but sample its color from the new ground.
+static std::unique_ptr<glArchivItem_Bitmap> makeTerrainEdge(const glArchivItem_Bitmap& edge,
+                                                         const glArchivItem_Bitmap& ground, bool sand)
+{
+    libsiedler2::PixelBufferBGRA mask(edge.getWidth(), edge.getHeight());
+    libsiedler2::PixelBufferBGRA pixels(edge.getWidth(), edge.getHeight());
+    if(edge.print(mask) || ground.print(pixels))
+        throw std::runtime_error("Cannot read Brood terrain fringe");
+    for(uint16_t y = 0; y < pixels.getHeight(); ++y)
+    {
+        for(uint16_t x = 0; x < pixels.getWidth(); ++x)
+        {
+            // Shorten the long, near-solid points of the desert mask. Dither the last
+            // few rows so grains of sand meet both the adjoining soil and the surf.
+            auto alpha = mask.get(x, y).getAlpha();
+            if(sand && y > 2)
+            {
+                const unsigned grain = (x * 37u + y * 61u + x * y * 11u) % 97u;
+                const unsigned depth = 4u + (x * 7u / 11u) % 3u;
+                if(y > depth + grain % 4u)
+                    alpha = 0;
+                else if(y >= depth)
+                    alpha = static_cast<uint8_t>(alpha * (60 + grain) / 160);
+            }
+            pixels.getPixels()[pixels.calcIdx(x, y)].setAlpha(alpha);
+        }
+    }
+    auto result = std::make_unique<glArchivItem_Bitmap_Raw>();
+    if(result->create(pixels))
+        throw std::runtime_error("Cannot create Brood terrain fringe");
+    result->getTexture();
+    return result;
+}
+
+// Use the original texture masks, including junctions, road wear and the gaps
+// between stones. Only the private extracted bitmaps receive the new palette.
+template<class ColorFn>
+static void shadeTexture(glArchivItem_Bitmap& texture, ColorFn shade)
+{
+    libsiedler2::PixelBufferBGRA pixels(texture.getWidth(), texture.getHeight());
+    if(texture.print(pixels))
+        throw std::runtime_error("Cannot read Brood terrain texture");
+    for(auto& pixel : pixels.getPixels())
+    {
+        if(!pixel.getAlpha())
+            continue;
+        const int light = (pixel.getRed() * 3 + pixel.getGreen() * 6 + pixel.getBlue()) / 10;
+        pixel = libsiedler2::ColorBGRA(shade(light), pixel.getAlpha());
+    }
+    if(texture.create(pixels))
+        throw std::runtime_error("Cannot shade Brood terrain texture");
+}
+
+static uint8_t channel(int value)
+{
+    return static_cast<uint8_t>(std::clamp(value, 0, 255));
+}
+
+// Scatter small flowering clusters on the private meadow copy. The common
+// ground texture and fringe stay identical across meadow boundaries.
+static void addMeadowFlowers(glArchivItem_Bitmap& texture)
+{
+    using libsiedler2::ColorRGB;
+    const int width = texture.getWidth(), height = texture.getHeight();
+    if(width == 0 || height == 0)
+        return;
+    libsiedler2::PixelBufferBGRA pixels(texture.getWidth(), texture.getHeight());
+    if(texture.print(pixels))
+        throw std::runtime_error("Cannot read Brood flower meadow");
+
+    // Local sequence only. Never advance the simulation RNG while loading art.
+    uint32_t seed = 0x4D454144u;
+    const auto sample = [&seed](int limit) {
+        seed = 1664525u * seed + 1013904223u;
+        return static_cast<int>((uint64_t(seed) * limit) >> 32);
+    };
+    const auto dot = [&](int x, int y, ColorRGB color) {
+        // Wrap petals across texture seams, including maps with custom tiles.
+        auto& pixel = pixels.getPixels()[pixels.calcIdx((x % width + width) % width, (y % height + height) % height)];
+        pixel = libsiedler2::ColorBGRA(color, pixel.getAlpha());
+    };
+    const unsigned clusters = pixels.getNumPixels() / 760u;
+    for(unsigned i = 0; i < clusters; ++i)
+    {
+        const int x = sample(width);
+        const int y = sample(height);
+        const bool amber = sample(3) == 0;
+        const ColorRGB petal = amber ? ColorRGB{219, 136, 68} : ColorRGB{190, 133, 186};
+        const ColorRGB tip = amber ? ColorRGB{255, 213, 132} : ColorRGB{247, 204, 242};
+        const int count = 1 + sample(3);
+        for(int bud = 0; bud < count; ++bud)
+        {
+            const int px = x + (bud == 0 ? 0 : (bud == 1 ? -1 : 1) * (4 + sample(6)));
+            const int py = y + sample(9) - 4;
+            dot(px, py + 1, {62, 33, 58});
+            dot(px + 1, py + 1, {81, 50, 78});
+            dot(px - 1, py, petal);
+            dot(px + 1, py, petal);
+            if(bud == 0)
+                dot(px, py - 1, petal);
+            dot(px, py, tip);
+        }
+    }
+    if(texture.create(pixels))
+        throw std::runtime_error("Cannot create Brood flower meadow");
+}
+
+// The original gl_meadow mask also serves marsh. Custom meadows use its alpha only.
+static void tintMarsh(glArchivItem_Bitmap& texture)
+{
+    shadeTexture(texture, [](int v) -> libsiedler2::ColorRGB {
+        return {channel(v * 3 / 4 - 15), channel(v * 3 / 4 + 8), channel(v * 2 / 3 + 31)};
+    });
+}
+
+static void tintHighlands(glArchivItem_Bitmap& texture, bool snow)
+{
+    shadeTexture(texture, [snow](int v) -> libsiedler2::ColorRGB {
+        if(snow)
+            return {channel(v - 4), channel(v - 12), channel(v + 9)};
+        return {channel(v - 9), channel(v * 4 / 5 - 4), channel(v * 3 / 4 + 30)};
+    });
+}
+
+static void tintRoad(glArchivItem_Bitmap& texture, LandRoadType type)
+{
+    shadeTexture(texture, [type](int v) -> libsiedler2::ColorRGB {
+        switch(type)
+        {
+            case LandRoadType::Normal: return {channel(v * 4 / 5 + 77), channel(v * 4 / 5 + 51), channel(v * 4 / 5 + 37)};
+            case LandRoadType::Upgraded: return {channel(v + 54), channel(v + 28), channel(v + 24)};
+            case LandRoadType::Mountain: return {channel(v * 4 / 5 + 57), channel(v * 4 / 5 + 21), channel(v * 4 / 5 - 8)};
+            case LandRoadType::Boat: return {channel(v - 28), channel(v + 27), channel(v + 26)};
+        }
+        return {};
+    });
+}
+
+void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraphics)
 {
     terrainTextures.clear();
     edgeTextures.clear();
@@ -120,9 +264,79 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc)
     edgeTextures.resize(usedEdges.rbegin()->value + 1);
     roadTextures.resize((usedLandscapes.rbegin()->value + 1) * helpers::NumEnumValues_v<LandRoadType>);
 
+    for(DescIdx<EdgeDesc> curIdx : usedEdges)
+    {
+        const EdgeDesc& cur = desc.get(curIdx);
+        const auto textureName = ResourceId::make(bfs::path(cur.texturePath));
+        glArchivItem_Bitmap* texBmp = LOADER.getImageN(textureName, 0);
+        if(!texBmp)
+            throw std::runtime_error("Invalid texture '" + cur.texturePath + "' for edge '" + cur.name + "'");
+        edgeTextures[curIdx] = LOADER.extractTexture(*texBmp, cur.posInTexture);
+        if(broodGraphics && cur.name == "gl_meadow")
+            tintMarsh(*edgeTextures[curIdx]);
+        if(broodGraphics && cur.name == "gl_water")
+            brood::tintWaterEdge(*edgeTextures[curIdx]);
+        if(broodGraphics && (cur.name == "gl_mountain" || cur.name == "gl_snow"))
+            tintHighlands(*edgeTextures[curIdx], cur.name == "gl_snow");
+        edgeTextures[curIdx]->getTexture(); // Init texture
+    }
+
+    // These terrains share their original fringe masks with other terrain types.
+    // Allocate a separate colored fringe for each material, leaving the shared masks intact.
+    struct Material
+    {
+        ResourceId resource;
+        bool attempted = false;
+        glArchivItem_Bitmap* image = nullptr;
+        DescIdx<EdgeDesc> edge;
+    };
+    Material meadow{ResourceId("bro_grass")};
+    Material savannah{ResourceId("bro_sav")};
+    Material steppe{ResourceId("bro_step")};
+    Material sand{ResourceId("bro_sand")};
+    Material rock{ResourceId("bro_rock")};
     for(DescIdx<TerrainDesc> curIdx : usedTerrains)
     {
         const TerrainDesc& cur = desc.get(curIdx);
+        Material* material = nullptr;
+        if(broodGraphics && cur.edgeType)
+        {
+            if(cur.name == "gl_savannah")
+                material = &savannah;
+            else if(cur.name == "gl_steppe")
+                material = &steppe;
+            else if(cur.name == "gl_desert1" || cur.name == "gl_desert2")
+                material = &sand;
+            else if(cur.name == "gl_mountain1" || cur.name == "gl_mountain2" || cur.name == "gl_mountain3"
+                    || cur.name == "gl_mountain4")
+                material = &rock;
+            else if(cur.name == "gl_meadow1" || cur.name == "gl_meadow2" || cur.name == "gl_meadow3"
+                    || cur.name == "gl_meadowFlowers")
+                material = &meadow;
+        }
+        if(material && !material->attempted)
+        {
+            material->attempted = true;
+            if(edgeTextures.size() + 1 < DescIdx<EdgeDesc>::INVALID && LOADER.load(material->resource))
+            {
+                material->image = LOADER.getImageN(material->resource, 0);
+                if(material->image)
+                {
+                    material->edge = DescIdx<EdgeDesc>(static_cast<uint8_t>(edgeTextures.size()));
+                    edgeTextures.pushBack(makeTerrainEdge(*edgeTextures[cur.edgeType], *material->image, material == &sand));
+                }
+            }
+        }
+        if(material && material->image)
+        {
+            auto& tile = terrainTextures[curIdx];
+            tile.worldMappedEdge = material->edge;
+            tile.textures.push_back(new_clone(*material->image));
+            if(cur.name == "gl_meadowFlowers")
+                addMeadowFlowers(tile.textures.front());
+            tile.textures.front().getTexture();
+            continue;
+        }
         const auto textureName = ResourceId::make(bfs::path(cur.texturePath));
         glArchivItem_Bitmap* texBmp = LOADER.getImageN(textureName, 0);
         if(!texBmp)
@@ -151,7 +365,17 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc)
         }
         // Initialize OpenGL textures
         for(glArchivItem_Bitmap& bmp : terrainTextures[curIdx].textures)
+        {
+            if(broodGraphics)
+            {
+                brood::tintWater(bmp, cur.name);
+                if(cur.name == "gl_swamp")
+                    tintMarsh(bmp);
+                if(cur.name == "gl_mountainMeadow" || cur.name == "gl_flatMountain" || cur.name == "gl_snow")
+                    tintHighlands(bmp, cur.name == "gl_snow");
+            }
             bmp.getTexture();
+        }
         TerrainDesc::Triangle trianglePos = cur.getRSUTriangle();
         Position texOrigin = cur.posInTexture.getOrigin();
         const glArchivItem_Bitmap& texture = terrainTextures[curIdx].textures[0];
@@ -173,16 +397,6 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc)
         for(unsigned i = 0; i < 3; i++)
             usdCoord[i] /= texSize;
     }
-    for(DescIdx<EdgeDesc> curIdx : usedEdges)
-    {
-        const EdgeDesc& cur = desc.get(curIdx);
-        const auto textureName = ResourceId::make(bfs::path(cur.texturePath));
-        glArchivItem_Bitmap* texBmp = LOADER.getImageN(textureName, 0);
-        if(!texBmp)
-            throw std::runtime_error("Invalid texture '" + cur.texturePath + "' for edge '" + cur.name + "'");
-        edgeTextures[curIdx] = LOADER.extractTexture(*texBmp, cur.posInTexture);
-        edgeTextures[curIdx]->getTexture(); // Init texture
-    }
     for(DescIdx<LandscapeDesc> curIdx : usedLandscapes)
     {
         const LandscapeDesc& cur = desc.get(curIdx);
@@ -194,7 +408,10 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc)
                 throw std::runtime_error("Invalid texture '" + cur.roadTexDesc[i].texturePath
                                          + "' for road in landscape '" + cur.name + "'");
             roadTextures[getFlatIndex(curIdx, i)] = LOADER.extractTexture(*texBmp, cur.roadTexDesc[i].posInTexture);
-            roadTextures[getFlatIndex(curIdx, i)]->getTexture(); // Init texture
+            auto& road = roadTextures[getFlatIndex(curIdx, i)];
+            if(broodGraphics && cur.name == "greenland")
+                tintRoad(*road, i);
+            road->getTexture();
         }
     }
 }
@@ -285,15 +502,6 @@ void TerrainRenderer::init(const MapExtent& size)
     gl_colors.resize(gl_vertices.size());
 }
 
-/// Get the edge type description index that t1 draws over t2. If none a falsy index is returned
-static DescIdx<EdgeDesc> getEdgeType(const TerrainDesc& t1, const TerrainDesc& t2)
-{
-    if(!t1.edgeType || t1.edgePriority <= t2.edgePriority)
-        return {};
-    else
-        return t1.edgeType;
-}
-
 /**
  *  erzeugt die OpenGL-Vertices.
  */
@@ -304,17 +512,47 @@ void TerrainRenderer::generateOpenGL(const GameWorldViewer& gwv)
 
     generateVertices(gwv);
     const WorldDescription& desc = world.getDescription();
-    loadTextures(desc);
+    const bool broodGraphics = world.getGGS().isEnabled(AddonId::BROOD_GRAPHICS);
+    loadTextures(desc, broodGraphics);
+    DescriptionVector<DescIdx<EdgeDesc>, EdgeDesc> shoreline(edgeTextures.size());
+
+    // The four meadow types share continuous artwork. Only draw a fringe at the outer boundary.
+    const auto getEdgeType = [&](DescIdx<TerrainDesc> from, DescIdx<TerrainDesc> to) -> DescIdx<EdgeDesc> {
+        const auto& src = desc.get(from);
+        if(!src.edgeType || src.edgePriority <= desc.get(to).edgePriority)
+            return {};
+        if(broodGraphics && src.kind == TerrainKind::Water && desc.get(to).name == "gl_water")
+            return {};
+        auto edge = terrainTextures[from].worldMappedEdge;
+        if(!edge)
+            edge = src.edgeType;
+        else if(edge == terrainTextures[to].worldMappedEdge)
+            return {};
+        if(broodGraphics && src.kind != TerrainKind::Water && desc.get(to).name == "gl_water")
+        {
+            // Ordinary water has lower priority than land. Give each winning fringe
+            // a coastal copy, reusing it for every shoreline of that material.
+            auto& coast = shoreline[edge];
+            if(!coast && edgeTextures.size() + 1 < DescIdx<EdgeDesc>::INVALID)
+            {
+                coast = DescIdx<EdgeDesc>(static_cast<uint8_t>(edgeTextures.size()));
+                edgeTextures.pushBack(brood::makeShoreEdge(*edgeTextures[edge]));
+            }
+            if(coast)
+                return coast;
+        }
+        return edge;
+    };
 
     // Add extra vertices for borders
     unsigned numTriangles = gl_vertices.size();
     RTTR_FOREACH_PT(MapPoint, size_)
     {
         const unsigned pos = getVertexIdx(pt);
-        const TerrainDesc& t1 = desc.get(terrain[pos][0]);
-        const TerrainDesc& t2 = desc.get(terrain[pos][1]);
-        const TerrainDesc& t3 = desc.get(terrain[getVertexIdx(getNeighbour(pt, Direction::East))][0]);
-        const TerrainDesc& t4 = desc.get(terrain[getVertexIdx(getNeighbour(pt, Direction::SouthWest))][1]);
+        const auto t1 = terrain[pos][0];
+        const auto t2 = terrain[pos][1];
+        const auto t3 = terrain[getVertexIdx(getNeighbour(pt, Direction::East))][0];
+        const auto t4 = terrain[getVertexIdx(getNeighbour(pt, Direction::SouthWest))][1];
 
         if((borders[pos].left_right[0] = getEdgeType(t2, t1)))
             borders[pos].left_right_offset[0] = numTriangles++;
@@ -426,6 +664,19 @@ void TerrainRenderer::updateTriangleTerrain(const MapPoint pt, bool updateVBO)
     const unsigned triangleIdx = getTriangleIdx(pt);
     gl_texcoords[triangleIdx] = terrainTextures[t1].rsuCoords;
     gl_texcoords[triangleIdx + 1] = terrainTextures[t2].usdCoords;
+    if(terrainTextures[t1].worldMappedEdge || terrainTextures[t2].worldMappedEdge)
+    {
+        // Span many triangles without repeating a motif on each one. An integer number of repeats
+        // across the map keeps the texture continuous even where the world wraps.
+        const float dx = float(std::max(1u, (size_.x + 4u) / 8u)) / size_.x;
+        const float dy = float(std::max(1u, (size_.y + 8u) / 16u)) / size_.y;
+        const PointF origin((pt.x + (pt.y & 1 ? 0.5f : 0.f)) * dx, pt.y * dy);
+        const PointF southEast = origin + PointF(0.5f * dx, dy);
+        if(terrainTextures[t1].worldMappedEdge)
+            gl_texcoords[triangleIdx] = {origin, origin + PointF(-0.5f * dx, dy), southEast};
+        if(terrainTextures[t2].worldMappedEdge)
+            gl_texcoords[triangleIdx + 1] = {origin, southEast, origin + PointF(dx, 0.f)};
+    }
 
     if(updateVBO && vbo_texcoords.isValid())
     {

@@ -218,6 +218,29 @@ BOOST_AUTO_TEST_CASE(SerializeGGS)
     }
 }
 
+BOOST_AUTO_TEST_CASE(BroodGraphicsAreOptInForNewAndLegacyGames)
+{
+    GlobalGameSettings ggs;
+    BOOST_TEST_REQUIRE(ggs.getAddon(AddonId::BROOD_GRAPHICS));
+    BOOST_TEST(!ggs.isEnabled(AddonId::BROOD_GRAPHICS));
+
+    ggs.setSelection(AddonId::BROOD_GRAPHICS, 1);
+    Serializer current;
+    ggs.serialize(current);
+    Serializer reader(current.getData(), current.getLength());
+    GlobalGameSettings loaded;
+    loaded.deserialize(reader);
+    BOOST_TEST(loaded.isEnabled(AddonId::BROOD_GRAPHICS));
+
+    // Loading a pre-toggle match must clear the previous match's graphics selection.
+    Serializer legacy;
+    pushSerializedGGSHeader(legacy);
+    legacy.pushUnsignedInt(0);
+    Serializer oldReader(legacy.getData(), legacy.getLength());
+    loaded.deserialize(oldReader);
+    BOOST_TEST(!loaded.isEnabled(AddonId::BROOD_GRAPHICS));
+}
+
 BOOST_AUTO_TEST_CASE(LegacyInexhaustibleMinesDeserializeMigratesToPerMineBehaviors)
 {
     Serializer ser;
@@ -730,6 +753,45 @@ BOOST_FIXTURE_TEST_CASE(ReplayWithSavegame, RandWorldFixture)
 
         checkReplayCmds(loadReplay, cmds);
     }
+}
+
+BOOST_FIXTURE_TEST_CASE(HuntedAnimalKeepsFacingThroughDeathAndReload, EmptyWorldFixture1P)
+{
+    ggs.setSelection(AddonId::BROOD_GRAPHICS, 1);
+    const MapPoint hut(4, 4);
+    const MapPoint spawn(6, 5);
+    auto* workplace = static_cast<nobUsual*>(BuildingFactory::createBuilding(world, BuildingType::Hunter, hut, 0,
+                                                                            Nation::Romans));
+    auto& hunter = world.addFigure(hut, std::make_unique<nofHunter>(hut, 0, workplace));
+    auto& prey = world.addFigure(spawn, std::make_unique<noAnimal>(Species::Stag, spawn));
+    prey.startLiving();
+    workplace->gotWorker(Job::Hunter, hunter);
+    hunter.actAtFirst();
+    for(unsigned i = 0; i < 1200 && !prey.isReadyForShooting(); ++i)
+        em.executeNextGF();
+    BOOST_REQUIRE(prey.isReadyForShooting());
+    const auto facing = prey.getCurMoveDir();
+    const auto pos = prey.getPos();
+    for(unsigned i = 0; i < 500 && !prey.canBeSkinned(); ++i)
+        em.executeNextGF();
+    BOOST_REQUIRE(prey.canBeSkinned());
+    BOOST_REQUIRE(prey.getCurMoveDir() == facing);
+    for(unsigned i = 0; i < 5; ++i)
+        em.executeNextGF();
+    SerializedGameData sgd;
+    sgd.makeSnapshot(*game);
+    MockLocalGameState lgs;
+    em.clear();
+    world.unload();
+    sgd.readSnapshot(*game, lgs);
+    const noAnimal* restored = nullptr;
+    for(const auto& figure : world.getFigures(pos))
+        if(figure.getType() == NodalObjectType::Animal)
+            restored = static_cast<const noAnimal*>(&figure);
+    BOOST_REQUIRE(restored);
+    BOOST_REQUIRE(restored->canBeSkinned());
+    BOOST_REQUIRE(restored->getSpecies() == Species::Stag);
+    BOOST_REQUIRE(restored->getCurMoveDir() == facing);
 }
 
 BOOST_FIXTURE_TEST_CASE(SerializeHunter, EmptyWorldFixture1P)

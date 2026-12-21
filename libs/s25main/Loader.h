@@ -124,6 +124,7 @@ public:
     ITexture* getMapTexture(unsigned nr);
     /// Return the more specialized map image. Note: Prefer getMapTexture which also handles (pseudo) player bitmaps
     glArchivItem_Bitmap* getMapImage(unsigned nr);
+    glArchivItem_Bitmap* getEnvironmentImage(const ResourceId& file, unsigned nr);
     /// Get the ware symbol texture
     ITexture* getWareTex(GoodType ware);
     /// Get the ware stack texture (lying on ground)
@@ -150,17 +151,22 @@ public:
         glSmartBitmap hit;
     };
 
-    /// Animals: Species, Direction, AnimationFrame(Last = Dead)
+    // Brood sheets have a full walk and collapse for each direction. Stock art
+    // keeps its original frame count and one undirected corpse (if available).
+    static constexpr unsigned broodDeathSteps = 4;
     using AnimalAnimationSprites =
-      helpers::EnumArray<std::array<glSmartBitmap, ANIMAL_MAX_ANIMATION_STEPS + 1>, Direction>;
+      helpers::EnumArray<std::array<glSmartBitmap, ANIMAL_MAX_ANIMATION_STEPS + broodDeathSteps>, Direction>;
     helpers::EnumArray<AnimalAnimationSprites, Species> animal_cache;
+    bool usesBroodWildlife() const { return !broodEnvironment_.empty(); }
     glSmartBitmap& getAnimalSprite(Species species, Direction dir, unsigned aniFrame)
     {
         return animal_cache[species][dir][aniFrame];
     }
-    glSmartBitmap& getDeadAnimalSprite(Species species)
+    glSmartBitmap& getDeadAnimalSprite(Species species, Direction dir = Direction::West, unsigned step = broodDeathSteps - 1)
     {
-        return animal_cache[species][Direction::West][ANIMAL_MAX_ANIMATION_STEPS];
+        if(!usesBroodWildlife())
+            return animal_cache[species][Direction::West][ANIMAL_MAX_ANIMATION_STEPS];
+        return animal_cache[species][dir][ANIMAL_MAX_ANIMATION_STEPS + step];
     }
 
     struct BuildingSprites
@@ -233,6 +239,8 @@ private:
     helpers::EnumArray<libsiedler2::Archiv*, Nation> nation_gfx;
     helpers::EnumArray<libsiedler2::Archiv*, Nation> nationIcons_;
     libsiedler2::Archiv* map_gfx;
+    std::vector<std::unique_ptr<glArchivItem_Bitmap>> broodEnvironment_;
+    std::map<std::pair<ResourceId, unsigned>, std::unique_ptr<glArchivItem_Bitmap>> broodObjects_;
     std::unique_ptr<glTexturePacker> stp;
 };
 

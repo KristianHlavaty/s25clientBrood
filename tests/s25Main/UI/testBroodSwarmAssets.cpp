@@ -11,6 +11,7 @@
 #include "addons/const_addons.h"
 #include "helpers/EnumRange.h"
 #include "ogl/glArchivItem_Bob.h"
+#include "ogl/glArchivItem_Bitmap.h"
 #include "ogl/glArchivItem_Bitmap_Player.h"
 #include "rttr/test/ConfigOverride.hpp"
 #include "uiHelper/uiHelpers.hpp"
@@ -69,6 +70,138 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
         BOOST_REQUIRE(bmp);
         BOOST_TEST(bmp->getWidth() == 34u);
         BOOST_TEST(bmp->getHeight() == 47u);
+    }
+    // Exercise the runtime path before the normal fixture reloads the standard assets and caches.
+    for(const ResourceId& id : std::array<ResourceId, 5>{"bro_grass", "bro_sav", "bro_step", "bro_sand", "bro_rock"})
+    {
+        BOOST_TEST_CONTEXT("Greenland terrain " << id)
+        {
+            BOOST_REQUIRE(LOADER.load(id));
+            const auto* tile = LOADER.getImageN(id, 0);
+            BOOST_REQUIRE(tile);
+            BOOST_TEST(tile->getWidth() > 0u);
+            BOOST_TEST(tile->getHeight() > 0u);
+        }
+    }
+    for(const bool enabled : {false, true, false})
+    {
+        const auto graphics = enabled ? std::vector<AddonId>{AddonId::BROOD_GRAPHICS} : std::vector<AddonId>{};
+        BOOST_REQUIRE(LOADER.loadFilesAtGame("<RTTR_GAME>/DATA/MAP_0_Z.LST", false, nations, graphics));
+        BOOST_REQUIRE_EQUAL(LOADER.usesBroodWildlife(), enabled);
+        LOADER.fillCaches();
+        for(const auto species : helpers::EnumRange<Species>{})
+        {
+            if(!enabled)
+            {
+                BOOST_TEST(LOADER.getDeadAnimalSprite(species).empty() == (species == Species::Duck));
+                BOOST_TEST(LOADER.getAnimalSprite(species, Direction::East, ANIMAL_MAX_ANIMATION_STEPS).empty());
+                continue;
+            }
+            const auto* sheet = LOADER.getImageN(ResourceId("bro_faun" + std::to_string(rttr::enumCast(species))), 0);
+            BOOST_REQUIRE(sheet);
+            for(const auto dir : helpers::EnumRange<Direction>{})
+            {
+                for(unsigned col = 0; col < 12; ++col)
+                {
+                    BOOST_TEST_CONTEXT("Animal " << +rttr::enumCast(species) << " direction " << +rttr::enumCast(dir)
+                                                 << " frame " << col)
+                    {
+                        const auto& sprite = col < 8 ? LOADER.getAnimalSprite(species, dir, col)
+                                                     : LOADER.getDeadAnimalSprite(species, dir, col - 8);
+                        BOOST_REQUIRE(!sprite.empty());
+                        const auto origin = sprite.getOrigin();
+                        libsiedler2::PixelBufferBGRA rendered(64, 64), expected(64, 64);
+                        sprite.drawTo(rendered, Extent(32 - origin.x, 48 - origin.y));
+                        BOOST_REQUIRE_EQUAL(sheet->print(expected, nullptr, 0, 0, col * 64, rttr::enumCast(dir) * 64,
+                                                         64, 64), 0);
+                        unsigned visible = 0, mismatches = 0;
+                        for(unsigned i = 0; i < rendered.size(); ++i)
+                        {
+                            const auto a = rendered.get(i), b = expected.get(i);
+                            visible += a.getAlpha() > 0;
+                            mismatches += (a.getAlpha() || b.getAlpha()) && a != b;
+                        }
+                        BOOST_TEST(visible > 0u);
+                        BOOST_TEST(visible < rendered.size());
+                        BOOST_TEST(mismatches == 0u);
+                    }
+                }
+            }
+        }
+        const auto checkSprite = [enabled](unsigned id, bool tinted, const ResourceId& file = "map_0_z") {
+            BOOST_TEST_CONTEXT("Brood graphics=" << enabled << " map sprite=" << id)
+            {
+                const auto* original = LOADER.getImageN(file, id);
+                const bool map = file == "map_0_z";
+                auto* active = map ? LOADER.getMapImage(id) : LOADER.getEnvironmentImage(file, id);
+                BOOST_REQUIRE(original);
+                BOOST_REQUIRE(active);
+                BOOST_TEST((map ? LOADER.getMapTexture(id) : LOADER.getTextureN(file, id)) == static_cast<ITexture*>(active));
+                if(!enabled || !tinted)
+                {
+                    BOOST_TEST(active == original);
+                    return;
+                }
+                BOOST_REQUIRE_EQUAL(active->getWidth(), original->getWidth());
+                BOOST_REQUIRE_EQUAL(active->getHeight(), original->getHeight());
+                BOOST_TEST(active->getNx() == original->getNx());
+                BOOST_TEST(active->getNy() == original->getNy());
+                libsiedler2::PixelBufferBGRA before(original->getWidth(), original->getHeight());
+                libsiedler2::PixelBufferBGRA after(active->getWidth(), active->getHeight());
+                BOOST_REQUIRE_EQUAL(original->print(before), 0);
+                BOOST_REQUIRE_EQUAL(active->print(after), 0);
+                unsigned changed = 0, alphaChanges = 0;
+                for(unsigned i = 0; i < before.size(); ++i)
+                {
+                    if(before.get(i).getAlpha() != after.get(i).getAlpha())
+                        ++alphaChanges;
+                    if(before.get(i).getAlpha() && before.get(i) != after.get(i))
+                        ++changed;
+                }
+                BOOST_TEST(changed > 0u);
+                BOOST_TEST(alphaChanges == 0u);
+            }
+        };
+        // Full-grown, sapling, falling and flowering trees, shrub, reeds and both granite shapes.
+        for(unsigned id : {200u, 208u, 214u, 305u, 510u, 545u, 516u, 521u, 522u, 527u})
+            checkSprite(id, true);
+        for(unsigned id = 532; id <= 541; ++id)
+            checkSprite(id, true);
+        for(unsigned id : {511u, 560u, 561u})
+            checkSprite(id, true);
+        for(unsigned id : {2u, 4u, 6u})
+            checkSprite(id, true, "mis2bobs");
+        checkSprite(4, true, "mis5bobs");
+        for(unsigned id = 27; id <= 36; ++id)
+            checkSprite(id, true, "wine_bobs");
+        for(unsigned id : {547u, 548u, 611u, 636u, 641u, 660u, 661u, 2100u, 2524u})
+            checkSprite(id, false);
+        checkSprite(40, false, "charburner_bobs");
+        checkSprite(37, false, "wine_bobs");
+        checkSprite(531, true);  // Stump and loose leaves after felling
+        checkSprite(631, false); // Stump shadow
+        checkSprite(350, false); // Tree shadow
+        checkSprite(616, false); // Granite shadow
+        if(enabled)
+        {
+            BOOST_REQUIRE(LOADER.loadFilesAtGame("<RTTR_GAME>/DATA/MAP_0_Z.LST", false, nations, {}));
+            checkSprite(200, false);
+            checkSprite(516, false);
+            checkSprite(531, false);
+            checkSprite(536, false);
+            checkSprite(31, false, "wine_bobs");
+            checkSprite(6, false, "mis2bobs");
+            checkSprite(4, false, "mis5bobs");
+            for(const bool winter : {false, true})
+            {
+                BOOST_REQUIRE(LOADER.loadFilesAtGame(winter ? "<RTTR_GAME>/DATA/MAP_2_Z.LST"
+                                                           : "<RTTR_GAME>/DATA/MAP_1_Z.LST",
+                                                     winter, nations, graphics));
+                BOOST_TEST(!LOADER.usesBroodWildlife());
+                for(unsigned id : {200u, 516u, 531u})
+                    BOOST_TEST(LOADER.getMapImage(id) == LOADER.getImageN(winter ? ResourceId("map_2_z") : ResourceId("map_1_z"), id));
+            }
+        }
     }
     std::array<std::array<std::string, 6>, 2> catapultWithoutAddon;
     for(const bool addons : {false, true})

@@ -116,7 +116,8 @@ private:
     struct TerrainTexture
     {
         boost::ptr_vector<glArchivItem_Bitmap> textures;
-        Triangle usdCoords, rsuCoords;
+        Triangle usdCoords{}, rsuCoords{};
+        DescIdx<EdgeDesc> worldMappedEdge;
     };
 
     using PreparedRoads = std::vector<std::vector<PreparedRoad>>;
@@ -158,7 +159,7 @@ private:
     Vertex& getVertex(const MapPoint pt) { return vertices[getVertexIdx(pt)]; }
     const Vertex& getVertex(const MapPoint pt) const { return vertices[getVertexIdx(pt)]; }
 
-    void loadTextures(const WorldDescription& desc);
+    void loadTextures(const WorldDescription& desc, bool broodGraphics);
 
     /// Creates and initializes (map-)vertices for the viewer
     void generateVertices(const GameWorldViewer& gwv);

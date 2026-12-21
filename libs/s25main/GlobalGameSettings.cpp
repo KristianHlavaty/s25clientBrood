@@ -71,6 +71,7 @@ void GlobalGameSettings::registerAllAddons()
         AddonAdjustMilitaryStrength,
         AddonAIDebugWindow,
         AddonBattlefieldPromotion,
+        AddonBroodGraphics,
         AddonBurnDuration,
         AddonCatapultGraphics,
         AddonChangeGoldDeposits,

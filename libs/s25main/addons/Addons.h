@@ -6,6 +6,7 @@
 
 // Include with all addons
 
+#include "addons/AddonBroodGraphics.h"
 #include "addons/AddonCatapultGraphics.h"
 #include "addons/AddonExhaustibleWater.h"
 #include "addons/AddonInexhaustibleMines.h"

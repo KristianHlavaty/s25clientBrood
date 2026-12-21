@@ -92,7 +92,7 @@ void fillCache(glTexturePacker& stp)
         {
             glSmartBitmap& bmp = grapefieldCache[type][size];
             bmp.reset();
-            bmp.add(LOADER.getImageN("wine_bobs", field + size));
+            bmp.add(LOADER.getEnvironmentImage("wine_bobs", field + size));
             bmp.addShadow(LOADER.getImageN("wine_bobs", shadow + size));
             stp.add(bmp);
         }
