@@ -86,17 +86,36 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
         sample.getLayer(MapLayer::ObjectType)[3] = 0xC4;
         TestPreview preview(&sample);
         BOOST_TEST(preview.calcPixelColor(MapPoint(0, 0), 0) == 0xFF5C5840u);
-        preview.setBroodWasteland(true);
+        preview.setBroodEnvironment(true);
         BOOST_TEST(preview.calcPixelColor(MapPoint(0, 0), 0) == 0xFF862D23u);
         BOOST_TEST(preview.calcPixelColor(MapPoint(0, 0), 1) == 0xFF355354u);
         BOOST_TEST(preview.calcPixelColor(MapPoint(1, 0), 0) == 0xFF362A32u);
         BOOST_TEST(preview.calcPixelColor(MapPoint(1, 0), 1) == 0xFF862D23u);
         BOOST_TEST(preview.calcPixelColor(MapPoint(0, 1), 0) == 0xFFC32020u);
         BOOST_TEST(getRed(preview.calcPixelColor(MapPoint(1, 1), 0)) > 0);
-        preview.setBroodWasteland(false);
+        preview.setBroodEnvironment(false);
         BOOST_TEST(preview.calcPixelColor(MapPoint(0, 0), 0) == 0xFF5C5840u);
         BOOST_TEST(getRed(preview.calcPixelColor(MapPoint(1, 1), 0)) == 0);
-        preview.setBroodWasteland(true);
+        preview.setBroodEnvironment(true);
+        header = std::make_unique<libsiedler2::ArchivItem_Map_Header>();
+        header->setWidth(2);
+        header->setHeight(2);
+        header->setGfxSet(2);
+        sample.init(std::move(header));
+        sample.getLayer(MapLayer::Shadows).assign(4, 64);
+        sample.getLayer(MapLayer::Terrain1) = {8, 1, 0x10, 4};
+        sample.getLayer(MapLayer::Terrain2) = {5, 0x48, 0x12, 3};
+        preview.setMap(sample);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(0, 0), 0) == 0xFFB0A494u);
+        preview.setBroodEnvironment(true);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(0, 0), 0) == 0xFFBDAEBFu);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(1, 0), 1) == 0xFFBDAEBFu);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(0, 0), 1) == 0xFF233F63u);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(1, 0), 0) == 0xFF645970u);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(0, 1), 0) == 0xFFC02020u);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(1, 1), 0) == 0xFF93BFD1u);
+        preview.setBroodEnvironment(false);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(0, 0), 0) == 0xFFB0A494u);
         header = std::make_unique<libsiedler2::ArchivItem_Map_Header>();
         header->setWidth(2);
         header->setHeight(2);
@@ -105,7 +124,7 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
         sample.getLayer(MapLayer::Shadows).assign(4, 64);
         sample.getLayer(MapLayer::Terrain1)[1] = 1;
         preview.setMap(sample);
-        preview.setBroodWasteland(true);
+        preview.setBroodEnvironment(true);
         BOOST_TEST(preview.calcPixelColor(MapPoint(1, 0), 0) == 0xFF9C8058u);
     }
     BOOST_REQUIRE_EQUAL(Portraits.size(), 16u);
@@ -252,44 +271,56 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
                                                      winter, nations, graphics));
                 LOADER.fillCaches();
                 BOOST_TEST(LOADER.usesBroodWasteland() == !winter);
+                BOOST_TEST(LOADER.usesBroodWinter() == winter);
+                BOOST_TEST(LOADER.usesTreeVariants());
+                std::array<std::array<bool, Loader::treeVariants>, 9> seen{};
+                std::array<unsigned, 5> counts{};
                 for(unsigned species = 0; species < 9; ++species)
                 {
-                    std::array<bool, Loader::treeVariants> seen{};
-                    for(unsigned x = 0; x < 128; ++x)
+                    for(unsigned x = 0; x < 512; ++x)
                     {
-                        const unsigned variant = winter ? 0 : Loader::treeVariant(x, 34, species);
-                        BOOST_REQUIRE_LT(variant, seen.size());
+                        const unsigned family = winter && species != 5 ? Loader::winterTree(x, 34) : species;
+                        if(winter && species != 5)
+                        {
+                            BOOST_REQUIRE_LT(family, counts.size());
+                            ++counts[family];
+                        }
+                        const unsigned variant = Loader::treeVariant(x, 34, family);
+                        BOOST_REQUIRE_LT(variant, Loader::treeVariants);
                         auto& poses = LOADER.treePoses(species, x, 34);
-                        BOOST_REQUIRE(&poses == &LOADER.tree_cache[species + 9 * variant]);
-                        if(!winter && !seen[variant])
+                        BOOST_REQUIRE(&poses == &LOADER.tree_cache[family + 9 * variant]);
+                        if(!seen[family][variant])
                             for(auto& pose : poses)
                                 BOOST_REQUIRE(!pose.empty());
-                        seen[variant] = true;
+                        seen[family][variant] = true;
                     }
-                    if(!winter)
-                        for(bool found : seen)
-                            BOOST_TEST(found);
                 }
+                for(unsigned i = 0; i < (winter ? 6u : 9u); ++i)
+                    for(bool found : seen[i])
+                        BOOST_TEST(found);
+                if(winter)
+                    for(unsigned i = 1; i < counts.size(); ++i)
+                        BOOST_TEST(counts[0] > counts[i]);
+                const ResourceId archive = winter ? ResourceId("map_2_z") : ResourceId("map_1_z");
                 for(unsigned id : {200u, 214u, 334u, 350u, 516u, 531u, 536u, 631u})
+                    BOOST_TEST(LOADER.getMapImage(id) != LOADER.getImageN(archive, id));
+                checkWildlife(winter ? "bro_icefaun" : "bro_ashfaun");
+                for(unsigned id = 200; id < 335; ++id)
                 {
-                    const auto* original = LOADER.getImageN(winter ? ResourceId("map_2_z") : ResourceId("map_1_z"), id);
-                    BOOST_TEST((LOADER.getMapImage(id) == original) == winter);
+                    BOOST_REQUIRE(LOADER.getMapImage(id));
+                    BOOST_TEST(LOADER.getMapImage(id)->getNx() == 30);
+                    BOOST_TEST(LOADER.getMapImage(id)->getNy() == 68);
                 }
-                checkWildlife(winter ? "" : "bro_ashfaun");
-                if(!winter)
-                {
-                    for(unsigned id = 200; id < 335; ++id)
-                    {
-                        BOOST_REQUIRE(LOADER.getMapImage(id));
-                        BOOST_TEST(LOADER.getMapImage(id)->getNx() == 30);
-                        BOOST_TEST(LOADER.getMapImage(id)->getNy() == 68);
-                    }
-                    BOOST_REQUIRE(LOADER.loadFilesAtGame("<RTTR_GAME>/DATA/MAP_1_Z.LST", false, nations, {}));
-                    BOOST_TEST(!LOADER.usesBroodWasteland());
-                    LOADER.fillCaches();
-                    checkWildlife("");
-                    BOOST_TEST(LOADER.getMapImage(200) == LOADER.getImageN("map_1_z", 200));
-                }
+                BOOST_REQUIRE(LOADER.loadFilesAtGame(winter ? "<RTTR_GAME>/DATA/MAP_2_Z.LST"
+                                                           : "<RTTR_GAME>/DATA/MAP_1_Z.LST",
+                                                     winter, nations, {}));
+                BOOST_TEST(!LOADER.usesTreeVariants());
+                LOADER.fillCaches();
+                checkWildlife("");
+                for(unsigned id : {200u, 214u, 334u, 350u, 516u, 531u, 536u, 631u})
+                    BOOST_TEST(LOADER.getMapImage(id) == LOADER.getImageN(archive, id));
+                for(unsigned species = 0; species < 9; ++species)
+                    BOOST_TEST(&LOADER.treePoses(species, 32, 16) == &LOADER.tree_cache[species]);
             }
         }
     }

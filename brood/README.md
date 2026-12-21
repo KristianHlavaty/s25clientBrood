@@ -1,8 +1,8 @@
-# Brood Swarm v31
+# Brood Swarm v32
 
 This branch contains the standalone Brood client ported to upstream ae98f3f488e688a8d0826e9306087fd374a3c23e. It includes the five original nations and Brood Swarm. Brood uses Roman gameplay with its own graphics, animations, portraits and building entrances.
 
-On a Greenland or Wasteland map, the host can enable **Brood environment graphics** under Addons → Change Settings, then select Use and Apply. This optional setting starts off and applies to all nations without changing game rules. Use v31 on all multiplayer computers.
+On a Greenland, Wasteland or Winter map, the host can enable **Brood environment graphics** under Addons → Change Settings, then select Use and Apply. This optional setting starts off and applies to all nations without changing game rules. Use v32 on all multiplayer computers.
 
 Clone with submodules and follow the platform build instructions in the repository README.
 
@@ -13,6 +13,8 @@ git clone --branch master --recurse-submodules https://github.com/KristianHlavat
 Disable the upstream updater with `-DRTTR_BUILD_UPDATER=OFF`. Keep the complete data/RTTR tree, including brood-standalone and the addon overrides. Supply your own Settlers II DATA and GFX. Use matching builds on every multiplayer peer. A normal Git build can report a different revision from the packaged release.
 
 Wasteland includes volcanic terrain, six variants per tree species, directional wildlife and a matching lobby preview. See [Wasteland](WASTELAND.md) for asset generation and packaging.
+
+Winter adds Frostbloom terrain, forests, resources and directional wildlife. See [Frostbloom](FROSTBLOOM.md) for generation instructions and habitat details.
 
 The Windows installer source requires a separately prepared package manifest and payload. See the [changelog](CHANGELOG.md) for the bakery, ship and building placement changes.
 

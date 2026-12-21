@@ -456,6 +456,7 @@ void Loader::loadDummyMapFiles()
         };
     };
     broodWasteland_ = false;
+    broodWinter_ = false;
     broodWildlife_ = false;
     broodEnvironment_.clear();
     broodObjects_.clear();
@@ -504,6 +505,8 @@ namespace {
 using PaletteRamp = std::array<libsiedler2::ColorRGB, 8>;
 constexpr PaletteRamp green = {{{0, 63, 23}, {7, 87, 23}, {15, 111, 19}, {39, 135, 27},
                              {75, 159, 43}, {115, 183, 63}, {155, 207, 87}, {203, 235, 115}}};
+constexpr PaletteRamp winterFoliage = {{{49, 49, 72}, {69, 66, 87}, {87, 91, 112}, {106, 125, 141},
+                                       {135, 158, 169}, {170, 192, 204}, {210, 221, 235}, {246, 250, 255}}};
 constexpr PaletteRamp plum = {{{52, 28, 54}, {75, 40, 74}, {101, 55, 94}, {129, 72, 108},
                             {157, 94, 117}, {184, 122, 129}, {214, 157, 135}, {235, 193, 148}}};
 constexpr PaletteRamp teal = {{{18, 42, 52}, {24, 61, 72}, {35, 83, 89}, {50, 105, 107},
@@ -600,6 +603,9 @@ constexpr helpers::EnumArray<ResourceId, Species> wildlifeSheets{
 constexpr helpers::EnumArray<ResourceId, Species> ashWildlifeSheets{
   {"bro_ashfaun0", "bro_ashfaun1", "bro_ashfaun2", "bro_ashfaun3",
    "bro_ashfaun4", "bro_ashfaun5", "bro_ashfaun6", "bro_ashfaun7"}};
+constexpr helpers::EnumArray<ResourceId, Species> frostWildlifeSheets{
+  {"bro_icefaun0", "bro_icefaun1", "bro_icefaun2", "bro_icefaun3",
+   "bro_icefaun4", "bro_icefaun5", "bro_icefaun6", "bro_icefaun7"}};
 constexpr unsigned wildlifeFrames = ANIMAL_MAX_ANIMATION_STEPS + Loader::broodDeathSteps;
 constexpr unsigned wildlifeCell = 64;
 
@@ -776,13 +782,15 @@ bool Loader::loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, co
     const auto mapId = ResourceId::make(mapGFXFile);
     map_gfx = &getArchive(mapId);
     broodWasteland_ = false;
+    broodWinter_ = false;
     broodWildlife_ = false;
     broodEnvironment_.clear();
     broodObjects_.clear();
     const bool brood = !isWinterGFX && helpers::contains(enabledAddons, AddonId::BROOD_GRAPHICS);
-    if(brood && (mapId == "map_0_z" || mapId == "map_1_z"))
+    const bool frost = isWinterGFX && mapId == "map_2_z" && helpers::contains(enabledAddons, AddonId::BROOD_GRAPHICS);
+    if(frost || (brood && (mapId == "map_0_z" || mapId == "map_1_z")))
     {
-        const auto& sheets = mapId == "map_1_z" ? ashWildlifeSheets : wildlifeSheets;
+        const auto& sheets = frost ? frostWildlifeSheets : mapId == "map_1_z" ? ashWildlifeSheets : wildlifeSheets;
         for(const auto& id : sheets)
         {
             if(!load(id, pal5))
@@ -813,23 +821,26 @@ bool Loader::loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, co
                 addObject("wine_bobs", wineaddon::bobIndex[type] + stage, vine);
     }
 
-    if(brood && mapId == "map_1_z")
+    if(frost || (brood && mapId == "map_1_z"))
     {
-        if(!load(ResourceId("char_grow"), pal5))
+        const ResourceId sheetId = frost ? ResourceId("frost_grow") : ResourceId("char_grow");
+        if(!load(sheetId, pal5))
             return false;
-        const auto* sheet = getImageN("char_grow", 0);
+        const auto* sheet = getImageN(sheetId, 0);
         // The first 195 cells retain the original sprite order. Five more sets of trees follow.
         constexpr unsigned width = 96, height = 88, columns = 30;
         if(!sheet || sheet->getWidth() != columns * width || sheet->getHeight() != 29 * height)
             return false;
-        broodWasteland_ = true;
+        const auto& foliage = frost ? winterFoliage : amber;
+        broodWinter_ = frost;
+        broodWasteland_ = !frost;
         broodEnvironment_.resize(662);
         auto cell = [&](unsigned index) {
             libsiedler2::PixelBufferBGRA pixels(width, height);
             auto image = std::make_unique<glArchivItem_Bitmap_Raw>();
             if(sheet->print(pixels, nullptr, 0, 0, index % columns * width, index / columns * height, width, height)
                || image->create(pixels))
-                throw std::runtime_error("Invalid Wasteland plant sheet");
+                throw std::runtime_error("Invalid Brood plant sheet");
             image->setNx(30);
             image->setNy(68);
             return image;
@@ -867,15 +878,15 @@ bool Loader::loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, co
         }
         for(unsigned id : {560u, 561u})
             if(auto* src = dynamic_cast<glArchivItem_Bitmap*>(map_gfx->get(id)))
-                broodEnvironment_[id] = tintEnvironment(*src, amber, SpriteKind::Moss);
+                broodEnvironment_[id] = tintEnvironment(*src, foliage, SpriteKind::Moss);
         auto scorch = [&](ResourceId file, unsigned id) {
             if(auto* src = dynamic_cast<glArchivItem_Bitmap*>(getArchive(file).get(id)))
-                if(auto image = tintEnvironment(*src, amber, SpriteKind::Moss))
+                if(auto image = tintEnvironment(*src, foliage, SpriteKind::Moss))
                     broodObjects_[{file, id}] = std::move(image);
         };
         for(unsigned id = 0; id <= 12; id += 2)
             if(auto* src = dynamic_cast<glArchivItem_Bitmap*>(getArchive("mis1bobs").get(id)))
-                if(auto image = tintEnvironment(*src, volcanic, SpriteKind::Spire))
+                if(auto image = tintEnvironment(*src, frost ? foliage : volcanic, SpriteKind::Spire))
                     broodObjects_[{ResourceId("mis1bobs"), id}] = std::move(image);
         for(unsigned id : {2u, 4u, 6u})
             scorch("mis2bobs", id);
@@ -935,7 +946,7 @@ void Loader::fillCaches()
                 frame.reset();
         if(usesBroodWildlife())
         {
-            const auto& sheets = usesBroodWasteland() ? ashWildlifeSheets : wildlifeSheets;
+            const auto& sheets = usesBroodWinter() ? frostWildlifeSheets : usesBroodWasteland() ? ashWildlifeSheets : wildlifeSheets;
             cacheWildlife(*getImageN(sheets[species], 0), sprites, *stp);
             continue;
         }
@@ -1219,7 +1230,7 @@ void Loader::fillCaches()
         }
     }
 
-    if(usesBroodWasteland())
+    if(usesTreeVariants())
     {
         for(unsigned row = 9; row < tree_cache.size(); ++row)
             for(auto& sprite : tree_cache[row])
@@ -1413,7 +1424,11 @@ void Loader::fillCaches()
                 std::unique_ptr<glArchivItem_Bitmap> frame = std::move(bitmap);
                 if(!broodEnvironment_.empty())
                 {
-                    if(auto tinted = tintEnvironment(*frame, usesBroodWasteland() ? amber : teal, SpriteKind::Foliage))
+                    if(auto tinted = tintEnvironment(*frame,
+                                                     usesBroodWinter()    ? winterFoliage :
+                                                     usesBroodWasteland() ? amber :
+                                                                            teal,
+                                                     SpriteKind::Foliage))
                         frame = std::move(tinted);
                 }
                 bmp.add(std::move(frame));

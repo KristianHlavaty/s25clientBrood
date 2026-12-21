@@ -1,3 +1,10 @@
+# Brood v32 Frostbloom
+
+- Enable Brood environment graphics on Winter maps for tundra, mountains, snow, ice, water, roads and matching lobby and in-game maps. Narrow the transitions between terrain types.
+- Add six variants per tree family, growth and felling stages, stumps, split granite quarries, circular fields and seasonal scenery.
+- Add eight wildlife designs, each with six headings, eight movement frames and four collapse frames. Animal spawning and hunting rules stay the same.
+- Use v32 on all multiplayer computers.
+
 # Brood v31 Wasteland
 
 - Enable Brood environment graphics on Wasteland for volcanic terrain, distinct pastures, basalt ridges, windblown flats, shorelines and roads. Lava retains its original animation.

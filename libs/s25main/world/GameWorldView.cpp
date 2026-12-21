@@ -211,7 +211,7 @@ void GameWorldView::draw(const RoadBuildState& rb, const MapPoint selected, bool
             } else if(visibility == Visibility::FogOfWar)
             {
                 const FOWObject* fowobj = gwv.getYoungestFOWObject(MapPoint(curPt));
-                if(fowobj && LOADER.usesBroodWasteland() && fowobj->getType() == FoW_Type::Tree)
+                if(fowobj && LOADER.usesTreeVariants() && fowobj->getType() == FoW_Type::Tree)
                     static_cast<const fowTree*>(fowobj)->drawAt(curPos, curPt);
                 else if(fowobj)
                     fowobj->draw(curPos);

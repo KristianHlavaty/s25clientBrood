@@ -15,12 +15,13 @@ class PreviewMinimap : public Minimap
 {
     std::vector<unsigned char> objects, terrain1, terrain2, shadows;
     std::map<uint8_t, uint32_t> terrain2Clr, broodColors;
-    bool broodWasteland = false;
+    bool broodEnabled = false;
+    bool winter = false;
 
 public:
     explicit PreviewMinimap(const libsiedler2::ArchivItem_Map* s2map);
 
-    void setBroodWasteland(bool enabled);
+    void setBroodEnvironment(bool enabled);
     void setMap(const libsiedler2::ArchivItem_Map& s2map);
 
 protected:

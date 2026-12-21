@@ -78,11 +78,12 @@ void noTree::draw(DrawPoint drawPt)
         {
             // Wenn er ausgewachsen ist, dann animiert zeichnen
             // Break up repeated waves in planted rows. Animate only the tips
-            // of Wasteland foliage on a slower, position-dependent cycle.
+            // of Brood foliage on a slower, position-dependent cycle.
             const unsigned phase = getX() * 37u + getY() * 19u + getX() * getY() * 13u + type * 17u;
-            const auto pose = LOADER.usesBroodWasteland()
-                                ? GAMECLIENT.getGlobalAnimation(8, 11 + phase % 5, 4, phase ^ (phase >> 4))
-                                : GAMECLIENT.getGlobalAnimation(8, 7 - getX() % 2, 3 + getY() % 3, getX() * getY() * 10 * type);
+            const auto pose =
+              LOADER.usesTreeVariants() ?
+                GAMECLIENT.getGlobalAnimation(8, 11 + phase % 5, 4, phase ^ (phase >> 4)) :
+                GAMECLIENT.getGlobalAnimation(8, 7 - getX() % 2, 3 + getY() % 3, getX() * getY() * 10 * type);
             poses[pose].draw(drawPt);
 
             // je mehr Bäume gezeichnet, desto mehr Vogelgezwitscher

@@ -9,12 +9,32 @@
 // Use a higher contrast than the main view at minimap scale. Leave lava,
 // unknown terrain and the shared landscape descriptors untouched.
 namespace broodMinimap {
+constexpr unsigned winterTree = 0xFF355260;
+constexpr unsigned winterGranite = 0xFF51405F;
 constexpr unsigned wastelandTree = 0xFF482E26;
 constexpr unsigned wastelandGranite = 0xFFDC8353;
 
 inline unsigned terrainColor(const TerrainDesc& terrain)
 {
     const auto& name = terrain.name;
+    if(name == "ww_water" || name == "ww_reefWater" || name == "ww_shallowWater")
+        return 0xFF233F63;
+    if(name == "ww_iceFloe" || name == "ww_iceFloes")
+        return 0xFF597E98;
+    if(name == "ww_ice1" || name == "ww_ice2")
+        return 0xFF93BFD1;
+    if(name == "ww_snow")
+        return 0xFFDFE6EF;
+    if(name == "ww_flatMountain")
+        return 0xFF95859B;
+    if(name.find("ww_mountain") == 0)
+        return 0xFF645970;
+    if(name == "ww_taiga")
+        return 0xFF948597;
+    if(name == "ww_tundraFlower")
+        return 0xFFC795AA;
+    if(name.find("ww_tundra") == 0)
+        return 0xFFBDAEBF;
     if(name == "wl_moor" || name == "wl_shallowMoor" || name == "wl_reefMoor")
         return 0xFF355354;
     if(name.find("wl_lava") == 0)

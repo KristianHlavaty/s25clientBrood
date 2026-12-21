@@ -235,8 +235,13 @@ static void tintRoad(glArchivItem_Bitmap& texture, LandRoadType type)
 }
 
 // Keep palette animation and the original water and lava boundaries.
-static void tintWasteland(glArchivItem_Bitmap& texture, const std::string& name)
+static void tintBroodWater(glArchivItem_Bitmap& texture, const std::string& name)
 {
+    if(name == "ww_water" || name == "ww_reefWater" || name == "ww_shallowWater" || name == "ww_iceFloe"
+       || name == "ww_iceFloes")
+        shadeTexture(texture, [](int v) -> libsiedler2::ColorRGB {
+            return {channel(v - 11), channel(v * 11 / 10 + 9), channel(v * 11 / 10 + 43)};
+        });
     if(name == "wl_moor" || name == "wl_shallowMoor" || name == "wl_reefMoor")
         shadeTexture(texture, [](int v) -> libsiedler2::ColorRGB {
             return {channel(v * 4 / 5 - 8), channel(v + 8), channel(v * 4 / 5 + 12)};
@@ -302,7 +307,7 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
         if(broodGraphics && (cur.name == "gl_mountain" || cur.name == "gl_snow"))
             tintHighlands(*edgeTextures[curIdx], cur.name == "gl_snow");
         if(broodGraphics)
-            tintWasteland(*edgeTextures[curIdx], cur.name);
+            tintBroodWater(*edgeTextures[curIdx], cur.name);
         edgeTextures[curIdx]->getTexture(); // Init texture
     }
 
@@ -320,6 +325,20 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
     Material steppe{ResourceId("bro_step")};
     Material sand{ResourceId("bro_sand")};
     Material rock{ResourceId("bro_rock")};
+    Material winterMaterial0{ResourceId("frost0")};
+    Material winterMaterial1{ResourceId("frost1")};
+    Material winterMaterial2{ResourceId("frost2")};
+    Material winterMaterial3{ResourceId("frost3")};
+    Material winterMaterial4{ResourceId("frost4")};
+    Material winterMaterial5{ResourceId("frost5")};
+    Material winterMaterial6{ResourceId("frost6")};
+    Material winterMaterial7{ResourceId("frost7")};
+    Material winterMaterial8{ResourceId("frost8")};
+    Material winterMaterial9{ResourceId("frost9")};
+    Material winterMaterial10{ResourceId("frost10")};
+    Material winterMaterial11{ResourceId("frost11")};
+    Material winterMaterial12{ResourceId("frost12")};
+    Material winterMaterial13{ResourceId("frost13")};
     Material coil{ResourceId("ch_coil")};
     Material coil2{ResourceId("ch_coil2")};
     Material coil3{ResourceId("ch_coil3")};
@@ -340,7 +359,35 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
         Material* material = nullptr;
         if(broodGraphics && cur.edgeType)
         {
-            if(cur.name == "gl_savannah")
+            if(cur.name == "ww_taiga")
+                material = &winterMaterial0;
+            else if(cur.name == "ww_tundra1")
+                material = &winterMaterial1;
+            else if(cur.name == "ww_tundra2")
+                material = &winterMaterial2;
+            else if(cur.name == "ww_tundra3")
+                material = &winterMaterial3;
+            else if(cur.name == "ww_tundra4")
+                material = &winterMaterial4;
+            else if(cur.name == "ww_tundraFlower")
+                material = &winterMaterial5;
+            else if(cur.name == "ww_snow")
+                material = &winterMaterial6;
+            else if(cur.name == "ww_mountain1")
+                material = &winterMaterial7;
+            else if(cur.name == "ww_mountain2")
+                material = &winterMaterial8;
+            else if(cur.name == "ww_mountain3")
+                material = &winterMaterial9;
+            else if(cur.name == "ww_mountain4")
+                material = &winterMaterial10;
+            else if(cur.name == "ww_flatMountain")
+                material = &winterMaterial11;
+            else if(cur.name == "ww_ice1")
+                material = &winterMaterial12;
+            else if(cur.name == "ww_ice2")
+                material = &winterMaterial13;
+            else if(cur.name == "gl_savannah")
                 material = &savannah;
             else if(cur.name == "gl_steppe")
                 material = &steppe;
@@ -437,7 +484,7 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
             if(broodGraphics)
             {
                 brood::tintWater(bmp, cur.name);
-                tintWasteland(bmp, cur.name);
+                tintBroodWater(bmp, cur.name);
                 if(cur.name == "gl_swamp")
                     tintMarsh(bmp);
                 if(cur.name == "gl_mountainMeadow" || cur.name == "gl_flatMountain" || cur.name == "gl_snow")
@@ -482,6 +529,17 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
                 tintRoad(*road, i);
             if(broodGraphics && cur.name == "wasteland")
                 tintCinderRoad(*road, i);
+            if(broodGraphics && cur.name == "winterworld")
+                shadeTexture(*road, [i](int v) -> libsiedler2::ColorRGB {
+                    switch(i)
+                    {
+                        case LandRoadType::Normal: return {channel(v - 3), channel(v - 35), channel(v - 28)};
+                        case LandRoadType::Upgraded: return {channel(v + 2), channel(v + 12), channel(v + 32)};
+                        case LandRoadType::Mountain: return {channel(v + 54), channel(v + 30), channel(v + 15)};
+                        case LandRoadType::Boat: return {channel(v + 61), channel(v + 91), channel(v + 110)};
+                    }
+                    return {channel(v), channel(v), channel(v)};
+                });
             road->getTexture();
         }
     }
@@ -590,9 +648,16 @@ void TerrainRenderer::generateOpenGL(const GameWorldViewer& gwv)
     // The four meadow types share continuous artwork. Only draw a fringe at the outer boundary.
     const auto getEdgeType = [&](DescIdx<TerrainDesc> from, DescIdx<TerrainDesc> to) -> DescIdx<EdgeDesc> {
         const auto& src = desc.get(from);
+        if(broodGraphics && src.name.find("ww_") == 0 && terrainTextures[from].worldMappedEdge
+           && terrainTextures[to].worldMappedEdge)
+            return {};
         // Wasteland pastures and dark steppe have equal priority in the base game.
-        const bool overlap = broodGraphics && src.name == "wl_dSteppe"
-                             && (desc.get(to).name.find("wl_pasture") == 0 || desc.get(to).name == "wl_flowerPasture");
+        if(broodGraphics && src.name.find("ww_iceFloe") == 0 && terrainTextures[to].worldMappedEdge)
+            return {};
+        const bool overlap =
+          (broodGraphics && terrainTextures[from].worldMappedEdge && desc.get(to).name.find("ww_iceFloe") == 0)
+          || (broodGraphics && src.name == "wl_dSteppe"
+              && (desc.get(to).name.find("wl_pasture") == 0 || desc.get(to).name == "wl_flowerPasture"));
         if(!src.edgeType || (!overlap && src.edgePriority <= desc.get(to).edgePriority))
             return {};
         if(broodGraphics && src.kind == TerrainKind::Water && desc.get(to).name == "gl_water")
@@ -1007,6 +1072,100 @@ void TerrainRenderer::draw(const Position& firstPt, const Position& lastPt, cons
     RTTR_Assert(!gl_vertices.empty());
     RTTR_Assert(!borders.empty());
 
+    // Cross-fade world-mapped Winter textures using the six incident triangles
+    // at each corner. Matching UVs and weights keep the blend continuous at seams.
+    const bool blendSnow = LOADER.usesBroodWinter();
+    struct SnowVertex
+    {
+        float x, y, u, v, r, g, b, a;
+    };
+    using Id = DescIdx<TerrainDesc>;
+    DescriptionVector<std::vector<SnowVertex>, TerrainDesc> drifts(blendSnow ? terrainTextures.size() : 0),
+      baseSnow(blendSnow ? terrainTextures.size() : 0);
+    const auto& worldDesc = gwv.getWorld().getDescription();
+    auto land = [&](Id id) { return terrainTextures[id].worldMappedEdge && worldDesc.get(id).name.find("ww_") == 0; };
+    auto blend = [&](MapPoint p, Position off) {
+        auto at = [&](MapPoint a, int k) { return terrain[getVertexIdx(a)][k]; };
+        auto weights = [&](MapPoint a) {
+            auto west = getNeighbour(a, Direction::West), nw = getNeighbour(a, Direction::NorthWest),
+                 ne = getNeighbour(a, Direction::NorthEast);
+            return std::array<Id, 6>{at(a, 0), at(a, 1), at(west, 1), at(nw, 0), at(nw, 1), at(ne, 0)};
+        };
+        auto sw = getNeighbour(p, Direction::SouthWest), se = getNeighbour(p, Direction::SouthEast),
+             east = getNeighbour(p, Direction::East);
+        for(unsigned k = 0; k < 2; k++)
+        {
+            auto id = at(p, k);
+            if(!land(id))
+                continue;
+            const auto tris =
+              std::array<std::array<Id, 6>, 3>{weights(p), weights(k ? se : sw), weights(k ? east : se)};
+            Id keys[18];
+            unsigned used = 0;
+            float w[18][3] = {};
+            for(int j = 0; j < 3; j++)
+            {
+                unsigned total = 0;
+                for(auto other : tris[j])
+                    if(land(other))
+                    {
+                        unsigned l = 0;
+                        while(l < used && keys[l] != other)
+                            ++l;
+                        if(l == used)
+                            keys[used++] = other;
+                        ++w[l][j];
+                        ++total;
+                    }
+                for(unsigned l = 0; l < used; l++)
+                    w[l][j] /= total;
+            }
+            if(used < 2)
+                continue;
+            // Keep the triangle centre pure. At each edge midpoint only the two
+            // touching materials meet, so a third material cannot bleed across it.
+            const unsigned n = getTriangleIdx(p) + k;
+            const std::array<Id, 3> across = k
+              ? std::array<Id, 3>{at(p, 0), at(east, 0), at(getNeighbour(p, Direction::NorthEast), 0)}
+              : std::array<Id, 3>{at(getNeighbour(p, Direction::West), 1), at(sw, 1), at(p, 1)};
+            SnowVertex corner[3], mid[3];
+            for(unsigned j = 0; j < 3; ++j)
+            {
+                const auto a = gl_vertices[n][j];
+                const auto b = gl_texcoords[n][j];
+                const auto c = gl_colors[n][j];
+                corner[j] = {a.x + off.x, a.y + off.y, b.x, b.y, c.r, c.g, c.b, 0.f};
+            }
+            auto interpolate = [](const SnowVertex& a, const SnowVertex& b, float t) {
+                const float f = 1.f - t;
+                return SnowVertex{a.x*f + b.x*t, a.y*f + b.y*t, a.u*f + b.u*t, a.v*f + b.v*t,
+                                  a.r*f + b.r*t, a.g*f + b.g*t, a.b*f + b.b*t, 0.f};
+            };
+            for(unsigned j = 0; j < 3; ++j)
+                mid[j] = interpolate(corner[j], corner[(j + 1) % 3], .5f);
+            auto centre = interpolate(mid[0], corner[2], 1.f / 3.f);
+            for(unsigned l = 0; l < used; ++l)
+            {
+                const bool local = keys[l] == id;
+                auto& batch = (local ? baseSnow : drifts)[keys[l]];
+                centre.a = local ? 1.f : 0.f;
+                for(unsigned j = 0; j < 3; ++j)
+                {
+                    corner[j].a = w[l][j];
+                    const auto other = land(across[j]) ? across[j] : id;
+                    mid[j].a = (centre.a + (keys[l] == other ? 1.f : 0.f)) * .5f;
+                }
+                for(unsigned j = 0; j < 3; ++j)
+                {
+                    const auto& next = corner[(j + 1) % 3];
+                    if(local || corner[j].a || mid[j].a)
+                        batch.insert(batch.end(), {corner[j], mid[j], centre});
+                    if(local || next.a || mid[j].a)
+                        batch.insert(batch.end(), {mid[j], next, centre});
+                }
+            }
+        }
+    };
     // Sort textures into lists by type
     DescriptionVector<std::vector<MapTile>, TerrainDesc> sorted_textures(terrainTextures.size());
     DescriptionVector<std::vector<BorderTile>, EdgeDesc> sorted_borders(edgeTextures.size());
@@ -1026,6 +1185,8 @@ void TerrainRenderer::draw(const Position& firstPt, const Position& lastPt, cons
             MapPoint tP = convertCoords(Position(x, y), &posOffset);
 
             auto t = terrain[getVertexIdx(tP)][0];
+            if(blendSnow)
+                blend(tP, posOffset);
             if(posOffset != lastOffset)
                 lastTerrain = DescIdx<TerrainDesc>();
 
@@ -1109,23 +1270,25 @@ void TerrainRenderer::draw(const Position& firstPt, const Position& lastPt, cons
 
     glEnableClientState(GL_COLOR_ARRAY);
 
-    if(vbo_vertices.isValid())
-    {
-        vbo_vertices.bind();
-        glVertexPointer(2, GL_FLOAT, 0, nullptr);
+    const auto bindTerrain = [&] {
+        if(vbo_vertices.isValid())
+        {
+            vbo_vertices.bind();
+            glVertexPointer(2, GL_FLOAT, 0, nullptr);
 
-        vbo_texcoords.bind();
-        glTexCoordPointer(2, GL_FLOAT, 0, nullptr);
+            vbo_texcoords.bind();
+            glTexCoordPointer(2, GL_FLOAT, 0, nullptr);
 
-        vbo_colors.bind();
-        glColorPointer(3, GL_FLOAT, 0, nullptr);
-    } else
-    {
-        glVertexPointer(2, GL_FLOAT, 0, &gl_vertices.front());
-        glTexCoordPointer(2, GL_FLOAT, 0, &gl_texcoords.front());
-        glColorPointer(3, GL_FLOAT, 0, &gl_colors.front());
-    }
-
+            vbo_colors.bind();
+            glColorPointer(3, GL_FLOAT, 0, nullptr);
+        } else
+        {
+            glVertexPointer(2, GL_FLOAT, 0, &gl_vertices.front());
+            glTexCoordPointer(2, GL_FLOAT, 0, &gl_texcoords.front());
+            glColorPointer(3, GL_FLOAT, 0, &gl_colors.front());
+        }
+    };
+    bindTerrain();
 #if RTTR_OGL_GL4ES
     // Gl4ES behaves weird with GL_COMBINE. All textures are too bright and some shadows are missing. The function might
     // not be implemented in GL4ES at all.
@@ -1169,6 +1332,34 @@ void TerrainRenderer::draw(const Position& firstPt, const Position& lastPt, cons
     }
     glPopMatrix();
 
+    if(blendSnow)
+    {
+        // Replace boundary triangles with their first weighted material, then add
+        // the remaining contributions. Leave coast masks and roads on top.
+        if(vbo_vertices.isValid())
+            vbo_vertices.unbind();
+        glEnable(GL_BLEND);
+        glDisable(GL_ALPHA_TEST);
+        for(int pass = 0; pass < 2; pass++)
+        {
+            const auto& batches = pass ? drifts : baseSnow;
+            glBlendFunc(GL_SRC_ALPHA, pass ? GL_ONE : GL_ZERO);
+            for(auto id : batches.indices())
+            {
+                auto& arr = batches[id];
+                if(arr.empty())
+                    continue;
+                VIDEODRIVER.bindTexture(terrainTextures[id].textures[0].getTextureNoCreate());
+                glVertexPointer(2, GL_FLOAT, sizeof(SnowVertex), &arr[0].x);
+                glTexCoordPointer(2, GL_FLOAT, sizeof(SnowVertex), &arr[0].u);
+                glColorPointer(4, GL_FLOAT, sizeof(SnowVertex), &arr[0].r);
+                glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(arr.size()));
+            }
+        }
+        glEnable(GL_ALPHA_TEST);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        bindTerrain();
+    }
     glEnable(GL_BLEND);
 
     lastOffset = Position(0, 0);

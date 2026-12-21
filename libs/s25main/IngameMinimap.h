@@ -35,6 +35,7 @@ class IngameMinimap : public Minimap
 
     const bool broodGreenland;
     const bool broodWasteland;
+    const bool broodWinter;
 
     /// Einzelne Dinge anzeigen oder nicht anzeigen
     bool territory; /// Länder der Spieler

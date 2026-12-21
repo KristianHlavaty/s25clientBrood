@@ -22,6 +22,8 @@ IngameMinimap::IngameMinimap(const GameWorldViewer& gwv)
                      && gwv.getWorld().getDescription().get(gwv.getWorld().getLandscapeType()).name == "greenland"),
       broodWasteland(gwv.getWorld().getGGS().isEnabled(AddonId::BROOD_GRAPHICS)
                      && gwv.getWorld().getDescription().get(gwv.getWorld().getLandscapeType()).name == "wasteland"),
+      broodWinter(gwv.getWorld().getGGS().isEnabled(AddonId::BROOD_GRAPHICS)
+                  && gwv.getWorld().getDescription().get(gwv.getWorld().getLandscapeType()).name == "winterworld"),
       territory(true), houses(true), roads(true)
 {
     createMapTexture();
@@ -64,7 +66,7 @@ unsigned IngameMinimap::calcPixelColor(const MapPoint pt, const unsigned t)
         // Baum an dieser Stelle?
         if((!fow && noType == NodalObjectType::Tree) || (fow && fot == FoW_Type::Tree)) //-V807
         {
-            color = varyBrightness(broodWasteland ? broodMinimap::wastelandTree : broodGreenland ? 0xFF482344 : TREE_COLOR, VARY_TREE_COLOR);
+            color = varyBrightness(broodWinter ? broodMinimap::winterTree : broodWasteland ? broodMinimap::wastelandTree : broodGreenland ? 0xFF482344 : TREE_COLOR, VARY_TREE_COLOR);
             drawnObject = DrawnObject::Terrain;
             // Ggf. mit Spielerfarbe
             if(owner)
@@ -77,7 +79,7 @@ unsigned IngameMinimap::calcPixelColor(const MapPoint pt, const unsigned t)
         // Granit an dieser Stelle?
         else if((!fow && noType == NodalObjectType::Granite) || (fow && fot == FoW_Type::Granite))
         {
-            color = varyBrightness(broodWasteland ? broodMinimap::wastelandGranite : broodGreenland ? 0xFFBCAABC : GRANITE_COLOR, VARY_GRANITE_COLOR);
+            color = varyBrightness(broodWinter ? broodMinimap::winterGranite : broodWasteland ? broodMinimap::wastelandGranite : broodGreenland ? 0xFFBCAABC : GRANITE_COLOR, VARY_GRANITE_COLOR);
             drawnObject = DrawnObject::Terrain;
             // Ggf. mit Spielerfarbe
             if(owner)
@@ -108,7 +110,7 @@ unsigned IngameMinimap::calcPixelColor(const MapPoint pt, const unsigned t)
                     color = BUILDING_COLOR;
                 /// Roads?
                 else if(drawnObject == DrawnObject::Road && roads)
-                    color = broodWasteland ? 0xFFE1BB8B : broodGreenland ? 0xFFE4C297 : ROAD_COLOR;
+                    color = broodWinter ? 0xFF825466 : broodWasteland ? 0xFFE1BB8B : broodGreenland ? 0xFFE4C297 : ROAD_COLOR;
                 // ansonsten normales Territorium?
                 else if(territory)
                     // Normales Terrain und Spielerfarbe berechnen
@@ -140,7 +142,7 @@ unsigned IngameMinimap::calcPixelColor(const MapPoint pt, const unsigned t)
 unsigned IngameMinimap::calcTerrainColor(const MapPoint pt, const unsigned t)
 {
     const auto& terrain = gwv.getWorld().getDescription().get((t == 0) ? gwv.getNode(pt).t1 : gwv.getNode(pt).t2);
-    const unsigned color = (broodGreenland || broodWasteland) ? broodMinimap::terrainColor(terrain) : terrain.minimapColor;
+    const unsigned color = (broodGreenland || broodWasteland || broodWinter) ? broodMinimap::terrainColor(terrain) : terrain.minimapColor;
 
     // Schattierung
     int shadow = gwv.getNode(pt).shadow;

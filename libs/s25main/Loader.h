@@ -158,6 +158,8 @@ public:
       helpers::EnumArray<std::array<glSmartBitmap, ANIMAL_MAX_ANIMATION_STEPS + broodDeathSteps>, Direction>;
     helpers::EnumArray<AnimalAnimationSprites, Species> animal_cache;
     bool usesBroodWasteland() const { return broodWasteland_; }
+    bool usesBroodWinter() const { return broodWinter_; }
+    bool usesTreeVariants() const { return usesBroodWasteland() || usesBroodWinter(); }
     bool usesBroodWildlife() const { return broodWildlife_; }
     glSmartBitmap& getAnimalSprite(Species species, Direction dir, unsigned aniFrame)
     {
@@ -192,11 +194,24 @@ public:
         key ^= key >> 15;
         return key % treeVariants;
     }
+    // Some Winter maps have almost a single species. Mix the five timber crowns
+    // by location, retaining the non-harvestable slot and all simulation types.
+    static unsigned winterTree(unsigned x, unsigned y)
+    {
+        unsigned key = x * 19349663u ^ y * 83492791u ^ 0x7b1d523au;
+        key ^= key >> 16;
+        key *= 0x846ca68bu;
+        key ^= key >> 15;
+        const unsigned roll = key % 20;
+        return roll < 8 ? 0 : 1 + (roll - 8) / 3;
+    }
     using TreePoses = std::array<glSmartBitmap, 15>;
     std::array<TreePoses, 9 * treeVariants> tree_cache;
     TreePoses& treePoses(unsigned type, unsigned x, unsigned y)
     {
-        const unsigned variant = usesBroodWasteland() ? treeVariant(x, y, type) : 0;
+        if(usesBroodWinter() && type != 5)
+            type = winterTree(x, y);
+        const unsigned variant = usesTreeVariants() ? treeVariant(x, y, type) : 0;
         return tree_cache[variant * 9 + type];
     }
     /// Jobs: Nation, Job, Direction, AnimationFrame
@@ -254,6 +269,7 @@ private:
     std::vector<glFont> fonts;
 
     bool broodWasteland_ = false;
+    bool broodWinter_ = false;
     bool broodWildlife_ = false;
     bool isWinterGFX_;
     helpers::EnumArray<libsiedler2::Archiv*, Nation> nation_gfx;
