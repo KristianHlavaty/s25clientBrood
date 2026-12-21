@@ -118,6 +118,11 @@ void fowTree::serialize(SerializedGameData& sgd) const
     sgd.pushUnsignedChar(size);
 }
 
+void fowTree::drawAt(DrawPoint drawPt, MapPoint pos) const
+{
+    LOADER.treePoses(type, pos.x, pos.y)[size == 3 ? 0 : 8 + size].draw(drawPt, FOW_DRAW_COLOR);
+}
+
 void fowTree::draw(DrawPoint drawPt) const
 {
     if(size == 3)

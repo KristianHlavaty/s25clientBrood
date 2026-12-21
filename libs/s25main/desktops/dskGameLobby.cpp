@@ -955,6 +955,8 @@ void dskGameLobby::updateGGS()
 
     // An Server ĂĽbermitteln
     lobbyController->changeGlobalGameSettings(ggs);
+    if(auto* preview = getCtrl<ctrlPreviewMinimap>(ID_miniMap))
+        preview->setBroodWasteland(ggs.isEnabled(AddonId::BROOD_GRAPHICS));
 }
 
 void dskGameLobby::changeTeam(const unsigned player, const Team team)
@@ -1086,6 +1088,9 @@ void dskGameLobby::CI_PlayersSwapped(const unsigned player1, const unsigned play
 void dskGameLobby::CI_GGSChanged(const GlobalGameSettings& /*ggs*/)
 {
     const GlobalGameSettings& ggs = gameLobby_->getSettings();
+
+    if(auto* preview = getCtrl<ctrlPreviewMinimap>(ID_miniMap))
+        preview->setBroodWasteland(ggs.isEnabled(AddonId::BROOD_GRAPHICS));
 
     getCtrl<ctrlComboBox>(ID_cbSpeed)->setSelection(static_cast<unsigned short>(ggs.speed));
     getCtrl<ctrlComboBox>(ID_cbGoals)->setSelection(static_cast<unsigned short>(ggs.objective));

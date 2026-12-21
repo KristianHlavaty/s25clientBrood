@@ -38,5 +38,6 @@ public:
     /// Setzt die (Start-)Farbe eines Spielers bzw. löscht diesen (color = 0)
     void setPlayerColor(unsigned id, unsigned color) { players[id].color = color; }
 
+    void setBroodWasteland(bool enabled) { minimap.setBroodWasteland(enabled); }
     void setMap(const libsiedler2::ArchivItem_Map* s2map);
 };

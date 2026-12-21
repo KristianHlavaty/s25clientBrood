@@ -1,6 +1,9 @@
 // Copyright (C) 2026 Settlers Freaks
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Loader.h"
+#include "PreviewMinimap.h"
+#include "libsiedler2/ArchivItem_Map.h"
+#include "libsiedler2/ArchivItem_Map_Header.h"
 #include "figures/BroodCatapultAnimation.h"
 #include "figures/BroodMillAnimation.h"
 #include "gameData/PortraitConsts.h"
@@ -62,6 +65,49 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
     std::cerr << "Brood resources: loading startup files\n" << std::flush;
     BOOST_REQUIRE(LOADER.loadFilesAtStart());
     std::cerr << "Brood resources: startup loaded\n" << std::flush;
+
+    // Exercise the same in-memory preview used when the lobby receives settings.
+    {
+        struct TestPreview : PreviewMinimap
+        {
+            using PreviewMinimap::PreviewMinimap;
+            using PreviewMinimap::calcPixelColor;
+        };
+        using libsiedler2::MapLayer;
+        libsiedler2::ArchivItem_Map sample;
+        auto header = std::make_unique<libsiedler2::ArchivItem_Map_Header>();
+        header->setWidth(2);
+        header->setHeight(2);
+        header->setGfxSet(1);
+        sample.init(std::move(header));
+        sample.getLayer(MapLayer::Shadows).assign(4, 64);
+        sample.getLayer(MapLayer::Terrain1) = {8, 1, 0x10, 0};
+        sample.getLayer(MapLayer::Terrain2) = {5, 0x48, 0, 0};
+        sample.getLayer(MapLayer::ObjectType)[3] = 0xC4;
+        TestPreview preview(&sample);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(0, 0), 0) == 0xFF5C5840u);
+        preview.setBroodWasteland(true);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(0, 0), 0) == 0xFF862D23u);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(0, 0), 1) == 0xFF355354u);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(1, 0), 0) == 0xFF362A32u);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(1, 0), 1) == 0xFF862D23u);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(0, 1), 0) == 0xFFC32020u);
+        BOOST_TEST(getRed(preview.calcPixelColor(MapPoint(1, 1), 0)) > 0);
+        preview.setBroodWasteland(false);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(0, 0), 0) == 0xFF5C5840u);
+        BOOST_TEST(getRed(preview.calcPixelColor(MapPoint(1, 1), 0)) == 0);
+        preview.setBroodWasteland(true);
+        header = std::make_unique<libsiedler2::ArchivItem_Map_Header>();
+        header->setWidth(2);
+        header->setHeight(2);
+        header->setGfxSet(0);
+        sample.init(std::move(header));
+        sample.getLayer(MapLayer::Shadows).assign(4, 64);
+        sample.getLayer(MapLayer::Terrain1)[1] = 1;
+        preview.setMap(sample);
+        preview.setBroodWasteland(true);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(1, 0), 0) == 0xFF9C8058u);
+    }
     BOOST_REQUIRE_EQUAL(Portraits.size(), 16u);
     for(unsigned i = 13; i < Portraits.size(); ++i)
     {
@@ -72,9 +118,12 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
         BOOST_TEST(bmp->getHeight() == 47u);
     }
     // Exercise the runtime path before the normal fixture reloads the standard assets and caches.
-    for(const ResourceId& id : std::array<ResourceId, 5>{"bro_grass", "bro_sav", "bro_step", "bro_sand", "bro_rock"})
+    for(const ResourceId& id : std::array<ResourceId, 19>{"bro_grass", "bro_sav", "bro_step", "bro_sand", "bro_rock",
+                                                           "ch_coil", "ch_bloom", "ch_crust", "ch_ash", "ch_dune",
+                                                           "ch_ridge", "ch_plate", "ch_alp", "ch_coil2", "ch_coil3",
+                                                           "ch_dune2", "ch_ridge2", "ch_ridge3", "ch_ridge4"})
     {
-        BOOST_TEST_CONTEXT("Greenland terrain " << id)
+        BOOST_TEST_CONTEXT("Brood terrain " << id)
         {
             BOOST_REQUIRE(LOADER.load(id));
             const auto* tile = LOADER.getImageN(id, 0);
@@ -83,21 +132,17 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
             BOOST_TEST(tile->getHeight() > 0u);
         }
     }
-    for(const bool enabled : {false, true, false})
-    {
-        const auto graphics = enabled ? std::vector<AddonId>{AddonId::BROOD_GRAPHICS} : std::vector<AddonId>{};
-        BOOST_REQUIRE(LOADER.loadFilesAtGame("<RTTR_GAME>/DATA/MAP_0_Z.LST", false, nations, graphics));
-        BOOST_REQUIRE_EQUAL(LOADER.usesBroodWildlife(), enabled);
-        LOADER.fillCaches();
+    const auto checkWildlife = [](const std::string& prefix) {
+        BOOST_REQUIRE_EQUAL(LOADER.usesBroodWildlife(), !prefix.empty());
         for(const auto species : helpers::EnumRange<Species>{})
         {
-            if(!enabled)
+            if(prefix.empty())
             {
                 BOOST_TEST(LOADER.getDeadAnimalSprite(species).empty() == (species == Species::Duck));
                 BOOST_TEST(LOADER.getAnimalSprite(species, Direction::East, ANIMAL_MAX_ANIMATION_STEPS).empty());
                 continue;
             }
-            const auto* sheet = LOADER.getImageN(ResourceId("bro_faun" + std::to_string(rttr::enumCast(species))), 0);
+            const auto* sheet = LOADER.getImageN(ResourceId(prefix + std::to_string(rttr::enumCast(species))), 0);
             BOOST_REQUIRE(sheet);
             for(const auto dir : helpers::EnumRange<Direction>{})
             {
@@ -128,6 +173,14 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
                 }
             }
         }
+    };
+    for(const bool enabled : {false, true, false})
+    {
+        const auto graphics = enabled ? std::vector<AddonId>{AddonId::BROOD_GRAPHICS} : std::vector<AddonId>{};
+        BOOST_REQUIRE(LOADER.loadFilesAtGame("<RTTR_GAME>/DATA/MAP_0_Z.LST", false, nations, graphics));
+        BOOST_TEST(!LOADER.usesBroodWasteland());
+        LOADER.fillCaches();
+        checkWildlife(enabled ? "bro_faun" : "");
         const auto checkSprite = [enabled](unsigned id, bool tinted, const ResourceId& file = "map_0_z") {
             BOOST_TEST_CONTEXT("Brood graphics=" << enabled << " map sprite=" << id)
             {
@@ -197,9 +250,46 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
                 BOOST_REQUIRE(LOADER.loadFilesAtGame(winter ? "<RTTR_GAME>/DATA/MAP_2_Z.LST"
                                                            : "<RTTR_GAME>/DATA/MAP_1_Z.LST",
                                                      winter, nations, graphics));
-                BOOST_TEST(!LOADER.usesBroodWildlife());
-                for(unsigned id : {200u, 516u, 531u})
-                    BOOST_TEST(LOADER.getMapImage(id) == LOADER.getImageN(winter ? ResourceId("map_2_z") : ResourceId("map_1_z"), id));
+                LOADER.fillCaches();
+                BOOST_TEST(LOADER.usesBroodWasteland() == !winter);
+                for(unsigned species = 0; species < 9; ++species)
+                {
+                    std::array<bool, Loader::treeVariants> seen{};
+                    for(unsigned x = 0; x < 128; ++x)
+                    {
+                        const unsigned variant = winter ? 0 : Loader::treeVariant(x, 34, species);
+                        BOOST_REQUIRE_LT(variant, seen.size());
+                        auto& poses = LOADER.treePoses(species, x, 34);
+                        BOOST_REQUIRE(&poses == &LOADER.tree_cache[species + 9 * variant]);
+                        if(!winter && !seen[variant])
+                            for(auto& pose : poses)
+                                BOOST_REQUIRE(!pose.empty());
+                        seen[variant] = true;
+                    }
+                    if(!winter)
+                        for(bool found : seen)
+                            BOOST_TEST(found);
+                }
+                for(unsigned id : {200u, 214u, 334u, 350u, 516u, 531u, 536u, 631u})
+                {
+                    const auto* original = LOADER.getImageN(winter ? ResourceId("map_2_z") : ResourceId("map_1_z"), id);
+                    BOOST_TEST((LOADER.getMapImage(id) == original) == winter);
+                }
+                checkWildlife(winter ? "" : "bro_ashfaun");
+                if(!winter)
+                {
+                    for(unsigned id = 200; id < 335; ++id)
+                    {
+                        BOOST_REQUIRE(LOADER.getMapImage(id));
+                        BOOST_TEST(LOADER.getMapImage(id)->getNx() == 30);
+                        BOOST_TEST(LOADER.getMapImage(id)->getNy() == 68);
+                    }
+                    BOOST_REQUIRE(LOADER.loadFilesAtGame("<RTTR_GAME>/DATA/MAP_1_Z.LST", false, nations, {}));
+                    BOOST_TEST(!LOADER.usesBroodWasteland());
+                    LOADER.fillCaches();
+                    checkWildlife("");
+                    BOOST_TEST(LOADER.getMapImage(200) == LOADER.getImageN("map_1_z", 200));
+                }
             }
         }
     }

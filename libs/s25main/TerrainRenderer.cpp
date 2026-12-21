@@ -234,6 +234,29 @@ static void tintRoad(glArchivItem_Bitmap& texture, LandRoadType type)
     });
 }
 
+// Keep palette animation and the original water and lava boundaries.
+static void tintWasteland(glArchivItem_Bitmap& texture, const std::string& name)
+{
+    if(name == "wl_moor" || name == "wl_shallowMoor" || name == "wl_reefMoor")
+        shadeTexture(texture, [](int v) -> libsiedler2::ColorRGB {
+            return {channel(v * 4 / 5 - 8), channel(v + 8), channel(v * 4 / 5 + 12)};
+        });
+}
+
+static void tintCinderRoad(glArchivItem_Bitmap& texture, LandRoadType type)
+{
+    shadeTexture(texture, [type](int v) -> libsiedler2::ColorRGB {
+        switch(type)
+        {
+            case LandRoadType::Normal: return {channel(v + 48), channel(v + 25), channel(v * 4 / 5 + 17)};
+            case LandRoadType::Upgraded: return {channel(v + 66), channel(v + 44), channel(v + 24)};
+            case LandRoadType::Mountain: return {channel(v + 66), channel(v + 21), channel(v + 5)};
+            case LandRoadType::Boat: return {channel(v - 14), channel(v + 37), channel(v + 42)};
+        }
+        return {};
+    });
+}
+
 void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraphics)
 {
     terrainTextures.clear();
@@ -261,7 +284,7 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
         }
     }
     terrainTextures.resize(usedTerrains.rbegin()->value + 1);
-    edgeTextures.resize(usedEdges.rbegin()->value + 1);
+    edgeTextures.resize(usedEdges.empty() ? 0 : usedEdges.rbegin()->value + 1);
     roadTextures.resize((usedLandscapes.rbegin()->value + 1) * helpers::NumEnumValues_v<LandRoadType>);
 
     for(DescIdx<EdgeDesc> curIdx : usedEdges)
@@ -278,6 +301,8 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
             brood::tintWaterEdge(*edgeTextures[curIdx]);
         if(broodGraphics && (cur.name == "gl_mountain" || cur.name == "gl_snow"))
             tintHighlands(*edgeTextures[curIdx], cur.name == "gl_snow");
+        if(broodGraphics)
+            tintWasteland(*edgeTextures[curIdx], cur.name);
         edgeTextures[curIdx]->getTexture(); // Init texture
     }
 
@@ -295,6 +320,20 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
     Material steppe{ResourceId("bro_step")};
     Material sand{ResourceId("bro_sand")};
     Material rock{ResourceId("bro_rock")};
+    Material coil{ResourceId("ch_coil")};
+    Material coil2{ResourceId("ch_coil2")};
+    Material coil3{ResourceId("ch_coil3")};
+    Material bloom{ResourceId("ch_bloom")};
+    Material crust{ResourceId("ch_crust")};
+    Material ash{ResourceId("ch_ash")};
+    Material dune{ResourceId("ch_dune")};
+    Material dune2{ResourceId("ch_dune2")};
+    Material ridge{ResourceId("ch_ridge")};
+    Material ridge2{ResourceId("ch_ridge2")};
+    Material ridge3{ResourceId("ch_ridge3")};
+    Material ridge4{ResourceId("ch_ridge4")};
+    Material plate{ResourceId("ch_plate")};
+    Material alp{ResourceId("ch_alp")};
     for(DescIdx<TerrainDesc> curIdx : usedTerrains)
     {
         const TerrainDesc& cur = desc.get(curIdx);
@@ -313,6 +352,34 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
             else if(cur.name == "gl_meadow1" || cur.name == "gl_meadow2" || cur.name == "gl_meadow3"
                     || cur.name == "gl_meadowFlowers")
                 material = &meadow;
+            else if(cur.name == "wl_pasture1")
+                material = &coil;
+            else if(cur.name == "wl_pasture2")
+                material = &coil2;
+            else if(cur.name == "wl_pasture3")
+                material = &coil3;
+            else if(cur.name == "wl_flowerPasture")
+                material = &bloom;
+            else if(cur.name == "wl_dSteppe")
+                material = &crust;
+            else if(cur.name == "wl_lSteppe")
+                material = &ash;
+            else if(cur.name == "wl_wasteland1")
+                material = &dune;
+            else if(cur.name == "wl_wasteland2")
+                material = &dune2;
+            else if(cur.name == "wl_mountain1")
+                material = &ridge;
+            else if(cur.name == "wl_mountain2")
+                material = &ridge2;
+            else if(cur.name == "wl_mountain3")
+                material = &ridge3;
+            else if(cur.name == "wl_mountain4")
+                material = &ridge4;
+            else if(cur.name == "wl_flatMountain")
+                material = &plate;
+            else if(cur.name == "wl_alpPasture")
+                material = &alp;
         }
         if(material && !material->attempted)
         {
@@ -323,7 +390,8 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
                 if(material->image)
                 {
                     material->edge = DescIdx<EdgeDesc>(static_cast<uint8_t>(edgeTextures.size()));
-                    edgeTextures.pushBack(makeTerrainEdge(*edgeTextures[cur.edgeType], *material->image, material == &sand));
+                    const bool sandy = material == &sand || material == &dune || material == &dune2;
+                    edgeTextures.pushBack(makeTerrainEdge(*edgeTextures[cur.edgeType], *material->image, sandy));
                 }
             }
         }
@@ -369,6 +437,7 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
             if(broodGraphics)
             {
                 brood::tintWater(bmp, cur.name);
+                tintWasteland(bmp, cur.name);
                 if(cur.name == "gl_swamp")
                     tintMarsh(bmp);
                 if(cur.name == "gl_mountainMeadow" || cur.name == "gl_flatMountain" || cur.name == "gl_snow")
@@ -411,6 +480,8 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
             auto& road = roadTextures[getFlatIndex(curIdx, i)];
             if(broodGraphics && cur.name == "greenland")
                 tintRoad(*road, i);
+            if(broodGraphics && cur.name == "wasteland")
+                tintCinderRoad(*road, i);
             road->getTexture();
         }
     }
@@ -519,7 +590,10 @@ void TerrainRenderer::generateOpenGL(const GameWorldViewer& gwv)
     // The four meadow types share continuous artwork. Only draw a fringe at the outer boundary.
     const auto getEdgeType = [&](DescIdx<TerrainDesc> from, DescIdx<TerrainDesc> to) -> DescIdx<EdgeDesc> {
         const auto& src = desc.get(from);
-        if(!src.edgeType || src.edgePriority <= desc.get(to).edgePriority)
+        // Wasteland pastures and dark steppe have equal priority in the base game.
+        const bool overlap = broodGraphics && src.name == "wl_dSteppe"
+                             && (desc.get(to).name.find("wl_pasture") == 0 || desc.get(to).name == "wl_flowerPasture");
+        if(!src.edgeType || (!overlap && src.edgePriority <= desc.get(to).edgePriority))
             return {};
         if(broodGraphics && src.kind == TerrainKind::Water && desc.get(to).name == "gl_water")
             return {};

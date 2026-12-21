@@ -70,16 +70,20 @@ noTree::noTree(SerializedGameData& sgd, const unsigned obj_id)
 
 void noTree::draw(DrawPoint drawPt)
 {
+    auto& poses = LOADER.treePoses(type, getX(), getY());
     switch(state)
     {
         case State::Nothing:
         case State::FallingWait:
         {
             // Wenn er ausgewachsen ist, dann animiert zeichnen
-            LOADER
-              .tree_cache[type]
-                         [GAMECLIENT.getGlobalAnimation(8, 7 - getX() % 2, 3 + getY() % 3, getX() * getY() * 10 * type)]
-              .draw(drawPt);
+            // Break up repeated waves in planted rows. Animate only the tips
+            // of Wasteland foliage on a slower, position-dependent cycle.
+            const unsigned phase = getX() * 37u + getY() * 19u + getX() * getY() * 13u + type * 17u;
+            const auto pose = LOADER.usesBroodWasteland()
+                                ? GAMECLIENT.getGlobalAnimation(8, 11 + phase % 5, 4, phase ^ (phase >> 4))
+                                : GAMECLIENT.getGlobalAnimation(8, 7 - getX() % 2, 3 + getY() % 3, getX() * getY() * 10 * type);
+            poses[pose].draw(drawPt);
 
             // je mehr Bäume gezeichnet, desto mehr Vogelgezwitscher
             ++DRAW_COUNTER;
@@ -88,7 +92,7 @@ void noTree::draw(DrawPoint drawPt)
         case State::GrowingWait:
         {
             // normal zeichnen, wächst nicht
-            LOADER.tree_cache[type][8 + size].draw(drawPt);
+            poses[8 + size].draw(drawPt);
         }
         break;
         case State::GrowingGrow:
@@ -96,14 +100,14 @@ void noTree::draw(DrawPoint drawPt)
             // alten Baum ausblenden
             unsigned transparency = (GAMECLIENT.interpolate(0xFF, event)) << 24;
 
-            LOADER.tree_cache[type][8 + size].draw(drawPt, 0xFFFFFFFF - transparency);
+            poses[8 + size].draw(drawPt, 0xFFFFFFFF - transparency);
 
             if(size == 2)
             {
-                LOADER.tree_cache[type][0].draw(drawPt, transparency | 0xFFFFFF);
+                poses[0].draw(drawPt, transparency | 0xFFFFFF);
             } else
             {
-                LOADER.tree_cache[type][8 + size + 1].draw(drawPt, transparency | 0xFFFFFF);
+                poses[8 + size + 1].draw(drawPt, transparency | 0xFFFFFF);
             }
         }
         break;
@@ -119,12 +123,12 @@ void noTree::draw(DrawPoint drawPt)
             else
                 i = 2;
 
-            LOADER.tree_cache[type][11 + i].draw(drawPt);
+            poses[11 + i].draw(drawPt);
         }
         break;
         case State::FallingFallen:
         {
-            LOADER.tree_cache[type][14].draw(drawPt);
+            poses[14].draw(drawPt);
         }
         break;
     }

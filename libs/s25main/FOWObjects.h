@@ -6,6 +6,7 @@
 
 #include "FoWObject.h"
 #include "gameTypes/BuildingType.h"
+#include "gameTypes/MapCoordinates.h"
 #include "gameTypes/MapTypes.h"
 #include "gameTypes/Nation.h"
 
@@ -84,6 +85,7 @@ private:
 
 public:
     fowTree(unsigned char type, unsigned char size);
+    void drawAt(DrawPoint drawPt, MapPoint pos) const;
     fowTree(SerializedGameData& sgd);
     void serialize(SerializedGameData& sgd) const override;
     void draw(DrawPoint drawPt) const override;

@@ -157,7 +157,8 @@ public:
     using AnimalAnimationSprites =
       helpers::EnumArray<std::array<glSmartBitmap, ANIMAL_MAX_ANIMATION_STEPS + broodDeathSteps>, Direction>;
     helpers::EnumArray<AnimalAnimationSprites, Species> animal_cache;
-    bool usesBroodWildlife() const { return !broodEnvironment_.empty(); }
+    bool usesBroodWasteland() const { return broodWasteland_; }
+    bool usesBroodWildlife() const { return broodWildlife_; }
     glSmartBitmap& getAnimalSprite(Species species, Direction dir, unsigned aniFrame)
     {
         return animal_cache[species][dir][aniFrame];
@@ -180,8 +181,24 @@ public:
     helpers::MultiEnumArray<AnimationSprites, Nation, FlagType> flag_cache;
     /// Military Flags: AnimationFrame
     // AnimationSprites building_flag_cache;
-    /// Trees: Type, AnimationFrame
-    helpers::MultiArray<glSmartBitmap, 9, 15> tree_cache;
+    // A coordinate always selects the same artwork, even after reloading or
+    // drawing from fog of war. No simulation randomness or extra save fields.
+    static constexpr unsigned treeVariants = 6;
+    static unsigned treeVariant(unsigned x, unsigned y, unsigned species)
+    {
+        unsigned key = x * 73856093u ^ y * 19349663u ^ species * 83492791u;
+        key ^= key >> 16;
+        key *= 0x7feb352du;
+        key ^= key >> 15;
+        return key % treeVariants;
+    }
+    using TreePoses = std::array<glSmartBitmap, 15>;
+    std::array<TreePoses, 9 * treeVariants> tree_cache;
+    TreePoses& treePoses(unsigned type, unsigned x, unsigned y)
+    {
+        const unsigned variant = usesBroodWasteland() ? treeVariant(x, y, type) : 0;
+        return tree_cache[variant * 9 + type];
+    }
     /// Jobs: Nation, Job, Direction, AnimationFrame
     helpers::MultiEnumArray<AnimationSprites, Nation, Job, Direction> bob_jobs_cache;
     helpers::MultiEnumArray<AnimationSprites, Nation, Direction> fat_carrier_cache;
@@ -236,6 +253,8 @@ private:
     std::map<ResourceId, FileEntry> files_;
     std::vector<glFont> fonts;
 
+    bool broodWasteland_ = false;
+    bool broodWildlife_ = false;
     bool isWinterGFX_;
     helpers::EnumArray<libsiedler2::Archiv*, Nation> nation_gfx;
     helpers::EnumArray<libsiedler2::Archiv*, Nation> nationIcons_;

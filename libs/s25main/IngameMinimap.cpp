@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "IngameMinimap.h"
+#include "BroodMinimap.h"
 #include "FOWObjects.h"
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
@@ -14,41 +15,13 @@
 #include "gameData/TerrainDesc.h"
 #include "libsiedler2/ColorBGRA.h"
 
-// Use a higher contrast than the main view at minimap scale. Leave lava,
-// unknown terrain and the shared landscape descriptors untouched.
-namespace {
-unsigned broodTerrainColor(const TerrainDesc& terrain)
-{
-    const auto& name = terrain.name;
-    if(name == "gl_water" || name == "gl_shallowWater" || name == "gl_reefWater")
-        return 0xFF0D586F;
-    if(name == "gl_meadow1" || name == "gl_meadow2" || name == "gl_meadow3")
-        return 0xFF965F87;
-    if(name == "gl_meadowFlowers")
-        return 0xFFB67690;
-    if(name == "gl_savannah")
-        return 0xFFA96967;
-    if(name == "gl_steppe")
-        return 0xFFBB8259;
-    if(name == "gl_desert1" || name == "gl_desert2")
-        return 0xFFE0A275;
-    if(name == "gl_swamp")
-        return 0xFF576279;
-    if(name == "gl_mountain1" || name == "gl_mountain2" || name == "gl_mountain3" || name == "gl_mountain4")
-        return 0xFF747693;
-    if(name == "gl_mountainMeadow" || name == "gl_flatMountain")
-        return 0xFF867388;
-    if(name == "gl_snow")
-        return 0xFFE6DFEF;
-    return terrain.minimapColor;
-}
-} // namespace
-
 IngameMinimap::IngameMinimap(const GameWorldViewer& gwv)
     : Minimap(gwv.getWorld().getSize()), gwv(gwv), nodes_updated(getMapSize().x * getMapSize().y, false),
       dos(getMapSize().x * getMapSize().y, DrawnObject::Invalid),
       broodGreenland(gwv.getWorld().getGGS().isEnabled(AddonId::BROOD_GRAPHICS)
                      && gwv.getWorld().getDescription().get(gwv.getWorld().getLandscapeType()).name == "greenland"),
+      broodWasteland(gwv.getWorld().getGGS().isEnabled(AddonId::BROOD_GRAPHICS)
+                     && gwv.getWorld().getDescription().get(gwv.getWorld().getLandscapeType()).name == "wasteland"),
       territory(true), houses(true), roads(true)
 {
     createMapTexture();
@@ -91,7 +64,7 @@ unsigned IngameMinimap::calcPixelColor(const MapPoint pt, const unsigned t)
         // Baum an dieser Stelle?
         if((!fow && noType == NodalObjectType::Tree) || (fow && fot == FoW_Type::Tree)) //-V807
         {
-            color = varyBrightness(broodGreenland ? 0xFF482344 : TREE_COLOR, VARY_TREE_COLOR);
+            color = varyBrightness(broodWasteland ? broodMinimap::wastelandTree : broodGreenland ? 0xFF482344 : TREE_COLOR, VARY_TREE_COLOR);
             drawnObject = DrawnObject::Terrain;
             // Ggf. mit Spielerfarbe
             if(owner)
@@ -104,7 +77,7 @@ unsigned IngameMinimap::calcPixelColor(const MapPoint pt, const unsigned t)
         // Granit an dieser Stelle?
         else if((!fow && noType == NodalObjectType::Granite) || (fow && fot == FoW_Type::Granite))
         {
-            color = varyBrightness(broodGreenland ? 0xFFBCAABC : GRANITE_COLOR, VARY_GRANITE_COLOR);
+            color = varyBrightness(broodWasteland ? broodMinimap::wastelandGranite : broodGreenland ? 0xFFBCAABC : GRANITE_COLOR, VARY_GRANITE_COLOR);
             drawnObject = DrawnObject::Terrain;
             // Ggf. mit Spielerfarbe
             if(owner)
@@ -135,7 +108,7 @@ unsigned IngameMinimap::calcPixelColor(const MapPoint pt, const unsigned t)
                     color = BUILDING_COLOR;
                 /// Roads?
                 else if(drawnObject == DrawnObject::Road && roads)
-                    color = broodGreenland ? 0xFFE4C297 : ROAD_COLOR;
+                    color = broodWasteland ? 0xFFE1BB8B : broodGreenland ? 0xFFE4C297 : ROAD_COLOR;
                 // ansonsten normales Territorium?
                 else if(territory)
                     // Normales Terrain und Spielerfarbe berechnen
@@ -167,7 +140,7 @@ unsigned IngameMinimap::calcPixelColor(const MapPoint pt, const unsigned t)
 unsigned IngameMinimap::calcTerrainColor(const MapPoint pt, const unsigned t)
 {
     const auto& terrain = gwv.getWorld().getDescription().get((t == 0) ? gwv.getNode(pt).t1 : gwv.getNode(pt).t2);
-    const unsigned color = broodGreenland ? broodTerrainColor(terrain) : terrain.minimapColor;
+    const unsigned color = (broodGreenland || broodWasteland) ? broodMinimap::terrainColor(terrain) : terrain.minimapColor;
 
     // Schattierung
     int shadow = gwv.getNode(pt).shadow;

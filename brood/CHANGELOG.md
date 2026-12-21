@@ -1,3 +1,10 @@
+# Brood v31 Wasteland
+
+- Enable Brood environment graphics on Wasteland for volcanic terrain, distinct pastures, basalt ridges, windblown flats, shorelines and roads. Lava retains its original animation.
+- Add six variants per tree species with matching growth, felling and fog of war. Update quarries, fields, harvested crops and scenery.
+- Add eight wildlife designs with six directions, movement and collapse animations. Species and hunting rules stay the same.
+- Update the Wasteland lobby minimap when the host changes the setting. Use v31 on all multiplayer computers.
+
 # Brood v30 Folded Wings bakery
 
 - Replace the Brood bakery in summer and winter, including its icon and construction frame. The entrance faces the flag road, and the baker walks from the threshold to the side oven and back.

@@ -455,6 +455,8 @@ void Loader::loadDummyMapFiles()
             map.set(i, std::move(bmp));
         };
     };
+    broodWasteland_ = false;
+    broodWildlife_ = false;
     broodEnvironment_.clear();
     broodObjects_.clear();
     map_gfx = &map;
@@ -528,7 +530,9 @@ constexpr libsiedler2::ColorRGB olive[] = {{19, 51, 0}, {23, 59, 0}, {31, 71, 0}
                                            {55, 103, 7}, {67, 115, 11}, {75, 123, 15}, {91, 135, 19}, {103, 147, 23},
                                            {115, 159, 31}, {127, 167, 35}, {139, 179, 43}, {151, 191, 51}, {167, 203, 59}};
 static_assert(std::size(olive) <= 2 * teal.size());
-enum class SpriteKind { Foliage, Blossom, Granite, Moss };
+constexpr PaletteRamp volcanic = {{{27, 21, 25}, {40, 30, 34}, {58, 38, 41}, {79, 48, 47},
+                                   {112, 55, 46}, {149, 67, 45}, {188, 87, 54}, {227, 144, 86}}};
+enum class SpriteKind { Foliage, Blossom, Granite, Moss, Spire };
 
 std::unique_ptr<glArchivItem_Bitmap> tintEnvironment(const glArchivItem_Bitmap& source, const PaletteRamp& ramp,
                                                     SpriteKind kind)
@@ -550,7 +554,12 @@ std::unique_ptr<glArchivItem_Bitmap> tintEnvironment(const glArchivItem_Bitmap& 
             changed = true;
             return true;
         };
-        if(kind == SpriteKind::Granite)
+        if(kind == SpriteKind::Spire)
+        {
+            const unsigned light = (pixel.getRed() + pixel.getGreen() * 2 + pixel.getBlue()) / 4;
+            pixel = libsiedler2::ColorBGRA(ramp[light / 32], pixel.getAlpha());
+            changed = true;
+        } else if(kind == SpriteKind::Granite)
         {
             if(!replace(graniteGrey, slate))
                 replace(graniteSun, roseGold);
@@ -588,6 +597,9 @@ std::unique_ptr<glArchivItem_Bitmap> tintEnvironment(const glArchivItem_Bitmap& 
 // unlike stock MAP sprites which begin with East. Columns 8..11 are the collapse.
 constexpr helpers::EnumArray<ResourceId, Species> wildlifeSheets{
   {"bro_faun0", "bro_faun1", "bro_faun2", "bro_faun3", "bro_faun4", "bro_faun5", "bro_faun6", "bro_faun7"}};
+constexpr helpers::EnumArray<ResourceId, Species> ashWildlifeSheets{
+  {"bro_ashfaun0", "bro_ashfaun1", "bro_ashfaun2", "bro_ashfaun3",
+   "bro_ashfaun4", "bro_ashfaun5", "bro_ashfaun6", "bro_ashfaun7"}};
 constexpr unsigned wildlifeFrames = ANIMAL_MAX_ANIMATION_STEPS + Loader::broodDeathSteps;
 constexpr unsigned wildlifeCell = 64;
 
@@ -763,11 +775,15 @@ bool Loader::loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, co
         return false;
     const auto mapId = ResourceId::make(mapGFXFile);
     map_gfx = &getArchive(mapId);
+    broodWasteland_ = false;
+    broodWildlife_ = false;
     broodEnvironment_.clear();
     broodObjects_.clear();
-    if(!isWinterGFX && mapId == "map_0_z" && helpers::contains(enabledAddons, AddonId::BROOD_GRAPHICS))
+    const bool brood = !isWinterGFX && helpers::contains(enabledAddons, AddonId::BROOD_GRAPHICS);
+    if(brood && (mapId == "map_0_z" || mapId == "map_1_z"))
     {
-        for(const auto& id : wildlifeSheets)
+        const auto& sheets = mapId == "map_1_z" ? ashWildlifeSheets : wildlifeSheets;
+        for(const auto& id : sheets)
         {
             if(!load(id, pal5))
                 return false;
@@ -778,6 +794,10 @@ bool Loader::loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, co
                 return false;
             }
         }
+        broodWildlife_ = true;
+    }
+    if(brood && mapId == "map_0_z")
+    {
         loadBroodEnvironment(*map_gfx, broodEnvironment_);
         // The map and farm caches share these copies. Never modify the source archives.
         const auto addObject = [&](const ResourceId& file, unsigned id, const PaletteRamp& ramp) {
@@ -793,6 +813,77 @@ bool Loader::loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, co
                 addObject("wine_bobs", wineaddon::bobIndex[type] + stage, vine);
     }
 
+    if(brood && mapId == "map_1_z")
+    {
+        if(!load(ResourceId("char_grow"), pal5))
+            return false;
+        const auto* sheet = getImageN("char_grow", 0);
+        // The first 195 cells retain the original sprite order. Five more sets of trees follow.
+        constexpr unsigned width = 96, height = 88, columns = 30;
+        if(!sheet || sheet->getWidth() != columns * width || sheet->getHeight() != 29 * height)
+            return false;
+        broodWasteland_ = true;
+        broodEnvironment_.resize(662);
+        auto cell = [&](unsigned index) {
+            libsiedler2::PixelBufferBGRA pixels(width, height);
+            auto image = std::make_unique<glArchivItem_Bitmap_Raw>();
+            if(sheet->print(pixels, nullptr, 0, 0, index % columns * width, index / columns * height, width, height)
+               || image->create(pixels))
+                throw std::runtime_error("Invalid Wasteland plant sheet");
+            image->setNx(30);
+            image->setNy(68);
+            return image;
+        };
+        auto install = [&](unsigned id, unsigned index, unsigned shadow) {
+            auto image = cell(index);
+            broodEnvironment_[shadow] = MakeProjectedShadow(*image, pal5);
+            broodEnvironment_[id] = std::move(image);
+        };
+        for(unsigned i = 0; i < 135; ++i)
+            install(200 + i, i, 350 + i);
+        for(unsigned row = 9; row < tree_cache.size(); ++row)
+        {
+            for(unsigned pose = 0; pose < 15; ++pose)
+            {
+                auto image = cell(195 + (row - 9) * 15 + pose);
+                auto& sprite = tree_cache[row][pose];
+                sprite.reset();
+                sprite.addShadow(MakeProjectedShadow(*image, pal5));
+                sprite.add(std::move(image));
+            }
+        }
+        unsigned index = 135;
+        for(unsigned id = 500; id <= 559; ++id)
+        {
+            if((id >= 528 && id <= 530) || (id >= 547 && id <= 549))
+                continue;
+            install(id, index++, id + 100);
+        }
+        for(unsigned id : {20u, 22u})
+        {
+            auto image = cell(index++);
+            broodObjects_[{ResourceId("mis1bobs"), id + 1}] = MakeProjectedShadow(*image, pal5);
+            broodObjects_[{ResourceId("mis1bobs"), id}] = std::move(image);
+        }
+        for(unsigned id : {560u, 561u})
+            if(auto* src = dynamic_cast<glArchivItem_Bitmap*>(map_gfx->get(id)))
+                broodEnvironment_[id] = tintEnvironment(*src, amber, SpriteKind::Moss);
+        auto scorch = [&](ResourceId file, unsigned id) {
+            if(auto* src = dynamic_cast<glArchivItem_Bitmap*>(getArchive(file).get(id)))
+                if(auto image = tintEnvironment(*src, amber, SpriteKind::Moss))
+                    broodObjects_[{file, id}] = std::move(image);
+        };
+        for(unsigned id = 0; id <= 12; id += 2)
+            if(auto* src = dynamic_cast<glArchivItem_Bitmap*>(getArchive("mis1bobs").get(id)))
+                if(auto image = tintEnvironment(*src, volcanic, SpriteKind::Spire))
+                    broodObjects_[{ResourceId("mis1bobs"), id}] = std::move(image);
+        for(unsigned id : {2u, 4u, 6u})
+            scorch("mis2bobs", id);
+        scorch("mis5bobs", 4);
+        for(auto type : {wineaddon::BobTypes::WINEGROWER_GRAPEFIELDS_ONE, wineaddon::BobTypes::WINEGROWER_GRAPEFIELDS_TWO})
+            for(unsigned stage = 0; stage < 5; ++stage)
+                scorch("wine_bobs", wineaddon::bobIndex[type] + stage);
+    }
     isWinterGFX_ = isWinterGFX;
 
     return true;
@@ -844,7 +935,8 @@ void Loader::fillCaches()
                 frame.reset();
         if(usesBroodWildlife())
         {
-            cacheWildlife(*getImageN(wildlifeSheets[species], 0), sprites, *stp);
+            const auto& sheets = usesBroodWasteland() ? ashWildlifeSheets : wildlifeSheets;
+            cacheWildlife(*getImageN(sheets[species], 0), sprites, *stp);
             continue;
         }
 
@@ -860,7 +952,7 @@ void Loader::fillCaches()
                 if(ANIMALCONSTS[species].shadow_id)
                 {
                     if(species == Species::Duck)
-                        // Ente Sonderfall, da gibts nur einen Schatten fĂĽr jede Richtung!
+                        // Ente Sonderfall, da gibts nur einen Schatten fÄ‚Ä˝r jede Richtung!
                         bmp.addShadow(getMapImage(ANIMALCONSTS[species].shadow_id));
                     else
                         // ansonsten immer pro Richtung einen Schatten
@@ -965,7 +1057,7 @@ void Loader::fillCaches()
         {
             for(const auto aniStep : helpers::range(8))
             {
-                // Flaggentyp berĂĽcksichtigen
+                // Flaggentyp berÄ‚Ä˝cksichtigen
                 int nr = aniStep + 100 + 20 * rttr::enumCast(type);
 
                 glSmartBitmap& bmp = flag_cache[nation][type][aniStep];
@@ -1125,6 +1217,13 @@ void Loader::fillCaches()
 
             stp->add(bmp);
         }
+    }
+
+    if(usesBroodWasteland())
+    {
+        for(unsigned row = 9; row < tree_cache.size(); ++row)
+            for(auto& sprite : tree_cache[row])
+                stp->add(sprite);
     }
 
     // Granite
@@ -1314,7 +1413,7 @@ void Loader::fillCaches()
                 std::unique_ptr<glArchivItem_Bitmap> frame = std::move(bitmap);
                 if(!broodEnvironment_.empty())
                 {
-                    if(auto tinted = tintEnvironment(*frame, teal, SpriteKind::Foliage))
+                    if(auto tinted = tintEnvironment(*frame, usesBroodWasteland() ? amber : teal, SpriteKind::Foliage))
                         frame = std::move(tinted);
                 }
                 bmp.add(std::move(frame));
