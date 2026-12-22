@@ -11,6 +11,7 @@
 #include "Loader.h"
 #include "SerializedGameData.h"
 #include "addons/const_addons.h"
+#include "gameData/Wildlife.h"
 #include "network/GameClient.h"
 #include "noAnimal.h"
 #include "noDisappearingMapEnvObject.h"
@@ -249,5 +250,11 @@ void noTree::produceAnimal()
     // neues Tier erzeugen, zufälliger Typ
     constexpr std::array<Species, 6> possibleSpecies = {
       {Species::RabbitWhite, Species::RabbitGrey, Species::Fox, Species::Stag, Species::Deer, Species::Sheep}};
-    world->addFigure(pos, std::make_unique<noAnimal>(RANDOM_ELEMENT(possibleSpecies), pos)).startLiving();
+    const auto& ggs = world->getGGS();
+    // Replace a normal event, never schedule extra events outside MORE_ANIMALS.
+    if(ggs.rareLandBears && (!ggs.wildlifeMask || wildlife::enabled(*ggs.wildlifeMask, Species::PolarBear))
+       && RANDOM_RAND(wildlife::bearInterval) == 0)
+        noAnimal::spawn(*world, Species::PolarBear, pos);
+    else
+        noAnimal::spawn(*world, RANDOM_ELEMENT(possibleSpecies), pos);
 }

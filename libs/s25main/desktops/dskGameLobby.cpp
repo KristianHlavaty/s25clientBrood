@@ -36,6 +36,7 @@
 #include "ingameWindows/iwMsgbox.h"
 #include "ingameWindows/iwPlayerColor.h"
 #include "ingameWindows/iwPortrait.h"
+#include "ingameWindows/iwWildlife.h"
 #include "lua/LuaInterfaceSettings.h"
 #include "network/GameClient.h"
 #include "ogl/FontStyle.h"
@@ -44,6 +45,7 @@
 #include "gameData/const_gui_ids.h"
 #include "liblobby/LobbyPlayerInfo.h"
 #include "libsiedler2/ArchivItem_Map.h"
+#include "libsiedler2/ArchivItem_Map_Header.h"
 #include "libsiedler2/ErrorCodes.h"
 #include "libsiedler2/prototypen.h"
 #include "s25util/Log.h"
@@ -275,8 +277,16 @@ dskGameLobby::dskGameLobby(ServerType serverType, std::shared_ptr<GameLobby> gam
     if(!gameLobby_->isSavegame())
     {
         const bool isMapPreviewEnabled = !lua || lua->isMapPreviewEnabled();
+        libsiedler2::Archiv mapArchiv;
         if(!isMapPreviewEnabled)
         {
+            // Read only the header to identify the wildlife set without exposing the minimap.
+            if(!libsiedler2::loader::loadMAP(GAMECLIENT.getMapPath(), mapArchiv, true))
+            {
+                const auto* map = static_cast<const libsiedler2::ArchivItem_Map*>(mapArchiv.get(0));
+                if(map->getHeader().getGfxSet() < 3)
+                    wildlifeSet_ = map->getHeader().getGfxSet() + 1;
+            }
             addTextDeepening(ID_txtNoPreview, DrawPoint(560, 40), Extent(220, 220), TextureColor::Grey, _("No preview"),
                              LargeFont, COLOR_YELLOW);
             addText(ID_txtMapName, DrawPoint(670, 40 + 220 + 10), _("Map: ") + GAMECLIENT.getMapTitle(), COLOR_YELLOW,
@@ -284,7 +294,6 @@ dskGameLobby::dskGameLobby(ServerType serverType, std::shared_ptr<GameLobby> gam
         } else
         {
             // Map laden
-            libsiedler2::Archiv mapArchiv;
             // Karteninformationen laden
             if(int ec = libsiedler2::loader::loadMAP(GAMECLIENT.getMapPath(), mapArchiv))
             {
@@ -294,6 +303,9 @@ dskGameLobby::dskGameLobby(ServerType serverType, std::shared_ptr<GameLobby> gam
             } else
             {
                 auto* map = static_cast<libsiedler2::ArchivItem_Map*>(mapArchiv.get(0));
+                const unsigned landscape = map->getHeader().getGfxSet();
+                if(landscape < 3)
+                    wildlifeSet_ = landscape + 1;
                 ctrlPreviewMinimap* preview = addPreviewMinimap(ID_miniMap, DrawPoint(560, 40), Extent(220, 220), map);
 
                 // Titel der Karte, Y-Position relativ je nach HĂ¶he der Minimap festlegen, daher nochmals danach
@@ -771,6 +783,8 @@ void dskGameLobby::msgButtonClick(const unsigned ctrl_id)
                     w = std::make_unique<iwAddons>(gameLobby_->getSettings(), this, AddonChangeAllowed::WhitelistOnly,
                                                    lua->getAllowedAddons());
                 }
+                if(!gameLobby_->isSavegame())
+                    w->enableWildlife(wildlifeSet_, gameLobby_->isHost() && isChangeAllowed("general"));
                 WINDOWMANAGER.show(std::move(w));
             }
         }
@@ -1097,6 +1111,12 @@ void dskGameLobby::CI_PlayersSwapped(const unsigned player1, const unsigned play
 
 void dskGameLobby::CI_GGSChanged(const GlobalGameSettings& /*ggs*/)
 {
+    if(auto* picker = dynamic_cast<iwWildlife*>(WINDOWMANAGER.getTopMostWindow()))
+    {
+        const auto& settings = gameLobby_->getSettings();
+        picker->sync(settings.wildlifeMask, settings.isEnabled(AddonId::BROOD_GRAPHICS) ? wildlifeSet_ : 0u,
+                     settings.rareLandBears);
+    }
     const GlobalGameSettings& ggs = gameLobby_->getSettings();
 
     if(auto* preview = getCtrl<ctrlPreviewMinimap>(ID_miniMap))

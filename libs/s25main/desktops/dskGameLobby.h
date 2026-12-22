@@ -100,6 +100,7 @@ private:
     std::unique_ptr<LuaInterfaceSettings> lua;
     std::unique_ptr<GameLobbyController> lobbyController;
     bool wasActivated, allowAddonChange;
+    unsigned wildlifeSet_ = 0;
     ctrlChat *gameChat, *lobbyChat;
     unsigned lobbyChatTabAnimId, localChatTabAnimId;
 };

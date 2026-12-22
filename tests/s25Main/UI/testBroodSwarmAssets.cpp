@@ -151,14 +151,30 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
             BOOST_TEST(tile->getHeight() > 0u);
         }
     }
-    const auto checkWildlife = [](const std::string& prefix) {
-        BOOST_REQUIRE_EQUAL(LOADER.usesBroodWildlife(), !prefix.empty());
+    for(unsigned set = 0; set < 4; ++set)
+    {
+        for(const auto species : helpers::EnumRange<Species>{})
+        {
+            for(unsigned frame = 0; frame < ANIMAL_MAX_ANIMATION_STEPS; ++frame)
+            {
+                const auto* preview = LOADER.getWildlifePreview(set, species, frame);
+                BOOST_REQUIRE(preview);
+                BOOST_TEST(preview->getSize().x > 0u);
+                BOOST_TEST(preview->getSize().y > 0u);
+            }
+        }
+    }
+    LOADER.clearWildlifePreviews();
+
+    const auto checkWildlife = [](const std::string& prefix, unsigned set = 4) {
+        if(set == 4)
+            BOOST_REQUIRE_EQUAL(LOADER.usesBroodWildlife(), !prefix.empty());
         for(const auto species : helpers::EnumRange<Species>{})
         {
             if(prefix.empty())
             {
-                BOOST_TEST(LOADER.getDeadAnimalSprite(species).empty() == (species == Species::Duck));
-                BOOST_TEST(LOADER.getAnimalSprite(species, Direction::East, ANIMAL_MAX_ANIMATION_STEPS).empty());
+                BOOST_TEST(LOADER.getDeadAnimalSprite(species, Direction::West, 0, set).empty() == (species == Species::Duck));
+                BOOST_TEST(LOADER.getAnimalSprite(species, Direction::East, ANIMAL_MAX_ANIMATION_STEPS, set).empty());
                 continue;
             }
             const auto* sheet = LOADER.getImageN(ResourceId(prefix + std::to_string(rttr::enumCast(species))), 0);
@@ -170,8 +186,8 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
                     BOOST_TEST_CONTEXT("Animal " << +rttr::enumCast(species) << " direction " << +rttr::enumCast(dir)
                                                  << " frame " << col)
                     {
-                        const auto& sprite = col < 8 ? LOADER.getAnimalSprite(species, dir, col)
-                                                     : LOADER.getDeadAnimalSprite(species, dir, col - 8);
+                        const auto& sprite = col < 8 ? LOADER.getAnimalSprite(species, dir, col, set)
+                                                     : LOADER.getDeadAnimalSprite(species, dir, col - 8, set);
                         BOOST_REQUIRE(!sprite.empty());
                         const auto origin = sprite.getOrigin();
                         libsiedler2::PixelBufferBGRA rendered(64, 64), expected(64, 64);
@@ -193,6 +209,21 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
             }
         }
     };
+    // Mixed wildlife must keep every direction and collapse independent of the landscape.
+    BOOST_REQUIRE(LOADER.loadFilesAtGame("<RTTR_GAME>/DATA/MAP_0_Z.LST", false, nations, {}, 0xFFFFFFFFu));
+    LOADER.fillCaches();
+    checkWildlife("", 0);
+    checkWildlife("bro_faun", 1);
+    checkWildlife("bro_ashfaun", 2);
+    checkWildlife("bro_icefaun", 3);
+    BOOST_REQUIRE(LOADER.loadFilesAtGame("<RTTR_GAME>/DATA/MAP_2_Z.LST", true, nations, {AddonId::BROOD_GRAPHICS},
+                                         1u << (16 + rttr::enumCast(Species::Fox))));
+    LOADER.fillCaches();
+    BOOST_TEST(LOADER.usesBroodWinter());
+    BOOST_TEST(LOADER.defaultWildlifeSet() == 0u);
+    BOOST_TEST(!LOADER.getDeadAnimalSprite(Species::Fox, Direction::East, 0, 2).empty());
+    BOOST_TEST(LOADER.getDeadAnimalSprite(Species::Fox, Direction::East, 0, 3).empty());
+    checkWildlife("", 0);
     for(const bool enabled : {false, true, false})
     {
         const auto graphics = enabled ? std::vector<AddonId>{AddonId::BROOD_GRAPHICS} : std::vector<AddonId>{};

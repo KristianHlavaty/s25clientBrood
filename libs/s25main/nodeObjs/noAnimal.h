@@ -8,6 +8,7 @@
 #include "noMovable.h"
 #include "gameTypes/AnimalTypes.h"
 
+class GameWorldBase;
 class nofHunter;
 class nofSkinner;
 class SerializedGameData;
@@ -65,6 +66,8 @@ public:
 
     GO_Type getGOT() const final { return GO_Type::Animal; }
     Species getSpecies() const { return species; }
+    unsigned wildlifeSet() const;
+    static void spawn(GameWorldBase& gameWorld, Species requested, MapPoint pos);
 
     // An x,y zeichnen
     void draw(DrawPoint drawPt) override;

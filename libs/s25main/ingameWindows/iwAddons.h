@@ -6,7 +6,9 @@
 
 #include "IngameWindow.h"
 #include "addons/const_addons.h"
+#include <cstdint>
 #include <map>
+#include <optional>
 #include <memory>
 #include <vector>
 
@@ -31,8 +33,12 @@ public:
     ~iwAddons() override;
 
     void close() override;
+    /// Only new match lobbies have a landscape and per-match wildlife settings.
+    void enableWildlife(unsigned landscapeSet, bool editable);
 
 protected:
+    void msgGroupButtonClick(unsigned group_id, unsigned ctrl_id) override;
+    void msgPaintBefore() override;
     void msgButtonClick(unsigned ctrl_id) override;
     void msgOptionGroupChange(unsigned ctrl_id, unsigned selection) override;
     void msgScrollChange(unsigned ctrl_id, unsigned short position) override;
@@ -45,6 +51,15 @@ private:
     AddonChangeAllowed policy_;
     std::vector<AddonId> whitelistedAddons_;
     std::vector<std::unique_ptr<AddonGui>> addonGuis_;
+
+    std::optional<unsigned> landscapeSet_;
+    std::optional<uint32_t> wildlifeMask_;
+    bool rareLandBears_ = false;
+    bool editWildlife_ = false;
+    unsigned wildlifeIndex_ = 0;
+    AddonGui* environmentGui_ = nullptr;
+    AddonGui* spawnRateGui_ = nullptr;
+    void updateWildlifeButton();
 
     /// Aktualisiert die Addons, die angezeigt werden sollen
     void updateView(AddonGroup selection);

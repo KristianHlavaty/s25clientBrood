@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -79,7 +80,7 @@ public:
     bool loadFonts();
     /// Load files required during a game
     bool loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, const std::vector<Nation>& nations,
-                         const std::vector<AddonId>& enabledAddons);
+                         const std::vector<AddonId>& enabledAddons, std::optional<uint32_t> wildlifeMask = std::nullopt);
     /// Load all given files with the default palette
     bool loadFiles(const std::vector<std::string>& files);
     bool loadResources(const std::vector<ResourceId>& resources);
@@ -160,17 +161,26 @@ public:
     bool usesBroodWasteland() const { return broodWasteland_; }
     bool usesBroodWinter() const { return broodWinter_; }
     bool usesTreeVariants() const { return usesBroodWasteland() || usesBroodWinter(); }
-    bool usesBroodWildlife() const { return broodWildlife_; }
-    glSmartBitmap& getAnimalSprite(Species species, Direction dir, unsigned aniFrame)
+    unsigned defaultWildlifeSet() const { return defaultWildlifeSet_; }
+    bool usesBroodWildlife() const { return defaultWildlifeSet_ != 0; }
+    glSmartBitmap& getAnimalSprite(Species species, Direction dir, unsigned aniFrame, unsigned set = 4)
     {
+        if(set < 4 && set != defaultWildlifeSet_)
+        {
+            if(const auto& sprites = extraWildlife_[set][species])
+                return (*sprites)[dir][aniFrame];
+        }
         return animal_cache[species][dir][aniFrame];
     }
-    glSmartBitmap& getDeadAnimalSprite(Species species, Direction dir = Direction::West, unsigned step = broodDeathSteps - 1)
+    glSmartBitmap& getDeadAnimalSprite(Species species, Direction dir = Direction::West, unsigned step = broodDeathSteps - 1,
+                                       unsigned set = 4)
     {
-        if(!usesBroodWildlife())
-            return animal_cache[species][Direction::West][ANIMAL_MAX_ANIMATION_STEPS];
-        return animal_cache[species][dir][ANIMAL_MAX_ANIMATION_STEPS + step];
+        if((set < 4 ? set : defaultWildlifeSet_) == 0)
+            return getAnimalSprite(species, Direction::West, ANIMAL_MAX_ANIMATION_STEPS, 0);
+        return getAnimalSprite(species, dir, ANIMAL_MAX_ANIMATION_STEPS + step, set);
     }
+    ITexture* getWildlifePreview(unsigned set, Species species, unsigned frame);
+    void clearWildlifePreviews();
 
     glSmartBitmap broodBakeryShell; // Finished walls with empty shelf and unlit oven
     struct BuildingSprites
@@ -270,7 +280,11 @@ private:
 
     bool broodWasteland_ = false;
     bool broodWinter_ = false;
-    bool broodWildlife_ = false;
+    unsigned defaultWildlifeSet_ = 0;
+    uint32_t wildlifeMask_ = 0;
+    std::array<helpers::EnumArray<std::unique_ptr<AnimalAnimationSprites>, Species>, 4> extraWildlife_;
+    struct WildlifePreviews;
+    std::unique_ptr<WildlifePreviews> wildlifePreviews_;
     bool isWinterGFX_;
     helpers::EnumArray<libsiedler2::Archiv*, Nation> nation_gfx;
     helpers::EnumArray<libsiedler2::Archiv*, Nation> nationIcons_;
@@ -278,6 +292,7 @@ private:
     std::vector<std::unique_ptr<glArchivItem_Bitmap>> broodEnvironment_;
     std::map<std::pair<ResourceId, unsigned>, std::unique_ptr<glArchivItem_Bitmap>> broodObjects_;
     std::unique_ptr<glTexturePacker> stp;
+    std::unique_ptr<glTexturePacker> wildlifePacker_;
 };
 
 ///////////////////////////////////////////////////////////////////////////////

@@ -41,7 +41,7 @@ void SavedFile::writeFileHeader(BinaryFile& file) const
     file.writeRawData(signature.c_str(), signature.length());
     // Format version
     file.writeUnsignedChar(getLatestMajorVersion());
-    file.writeUnsignedChar(getLatestMinorVersion());
+    file.writeUnsignedChar(getWriteMinorVersion());
 }
 
 void SavedFile::writeExtHeader(BinaryFile& file, const std::string& mapName)

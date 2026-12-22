@@ -30,6 +30,7 @@
 #include "worldFixtures/WorldFixture.h"
 #include "world/MapLoader.h"
 #include "nodeObjs/noAnimal.h"
+#include "gameData/Wildlife.h"
 #include "nodeObjs/noFire.h"
 #include "nodeObjs/noFlag.h"
 #include "gameTypes/GameTypesOutput.h"
@@ -218,6 +219,65 @@ BOOST_AUTO_TEST_CASE(SerializeGGS)
     }
 }
 
+BOOST_AUTO_TEST_CASE(WildlifeOverridesAreOptionalMatchSettings)
+{
+    GlobalGameSettings settings;
+    BOOST_TEST(!settings.wildlifeMask.has_value());
+    BOOST_TEST(!settings.rareLandBears);
+    Serializer defaults;
+    settings.serialize(defaults);
+    GlobalGameSettings loaded;
+    for(const unsigned mask : {0u, 0x80000001u, 0x01020408u, 0xFFFFFFFFu})
+    {
+        settings.wildlifeMask = mask;
+        settings.resetAddons();
+        GlobalGameSettings copy(settings);
+        GlobalGameSettings assigned;
+        assigned = copy;
+        BOOST_REQUIRE(assigned.wildlifeMask.has_value());
+        BOOST_TEST(*assigned.wildlifeMask == mask);
+
+        Serializer data;
+        assigned.serialize(data);
+        BOOST_TEST(data.getLength() == defaults.getLength() + 8u);
+        Serializer reader(data.getData(), data.getLength());
+        loaded.deserialize(reader);
+        BOOST_REQUIRE(loaded.wildlifeMask.has_value());
+        BOOST_TEST(*loaded.wildlifeMask == mask);
+    }
+
+    settings.rareLandBears = true;
+    settings.setSelection(AddonId::MORE_ANIMALS, 5);
+    for(const bool useMask : {true, false})
+    {
+        if(!useMask)
+            settings.wildlifeMask.reset();
+        GlobalGameSettings copy(settings);
+        GlobalGameSettings assigned;
+        assigned = copy;
+        BOOST_TEST(assigned.rareLandBears);
+        Serializer data;
+        assigned.serialize(data);
+        BOOST_TEST(data.getLength() == defaults.getLength() + (useMask ? 16u : 8u));
+        Serializer reader(data.getData(), data.getLength());
+        loaded.deserialize(reader);
+        BOOST_TEST(loaded.rareLandBears);
+        BOOST_TEST(loaded.wildlifeMask.has_value() == useMask);
+        BOOST_TEST(loaded.getSelection(AddonId::MORE_ANIMALS) == 5u);
+    }
+
+    // Reading the v35 format or starting another map must clear any previous override.
+    loaded.wildlifeMask = 0u;
+    settings.wildlifeMask = 0u;
+    Serializer legacy(defaults.getData(), defaults.getLength());
+    loaded.deserialize(legacy);
+    BOOST_TEST(!loaded.wildlifeMask.has_value());
+    BOOST_TEST(!loaded.rareLandBears);
+    settings.loadSettings();
+    BOOST_TEST(!settings.wildlifeMask.has_value());
+    BOOST_TEST(!settings.rareLandBears);
+}
+
 BOOST_AUTO_TEST_CASE(BroodGraphicsAreOptInForNewAndLegacyGames)
 {
     GlobalGameSettings ggs;
@@ -355,6 +415,8 @@ BOOST_FIXTURE_TEST_CASE(BaseSaveLoad, RandWorldFixture)
         save.addPlayer(player);
 
     save.ggs = ggs;
+    save.ggs.wildlifeMask = 0x81002402u;
+    save.ggs.rareLandBears = true;
     save.start_gf = em.getCurrentGF();
     save.sgd.makeSnapshot(*game);
 
@@ -372,6 +434,7 @@ BOOST_FIXTURE_TEST_CASE(BaseSaveLoad, RandWorldFixture)
     {
         Savegame loadSave;
         BOOST_TEST_REQUIRE(loadSave.load(tmpFile.filePath, what));
+        BOOST_TEST(loadSave.getMinorVersion() == 3u);
         BOOST_TEST(loadSave.getSaveTime() == save.getSaveTime());
         BOOST_TEST(loadSave.getMapName() == "MapTitle");
         BOOST_TEST(loadSave.getPlayerNames().size() == 3u);
@@ -401,6 +464,9 @@ BOOST_FIXTURE_TEST_CASE(BaseSaveLoad, RandWorldFixture)
                 }
             }
             BOOST_TEST(loadSave.ggs.speed == ggs.speed);
+            BOOST_REQUIRE(loadSave.ggs.wildlifeMask.has_value());
+            BOOST_TEST(*loadSave.ggs.wildlifeMask == 0x81002402u);
+            BOOST_TEST(loadSave.ggs.rareLandBears);
         }
         if(what != SaveGameDataToLoad::All)
             BOOST_TEST(loadSave.sgd.getLength() == 0u);
@@ -519,6 +585,32 @@ BOOST_FIXTURE_TEST_CASE(EmptyReplayRecordingIsRemoved, ReplayMapFixture)
     BOOST_TEST_REQUIRE(!replay.isRecording());
     BOOST_TEST(!bfs::exists(tmpFile.filePath));
 }
+BOOST_FIXTURE_TEST_CASE(ReplayWithRareBearsAndDefaultWildlife, ReplayMapFixture)
+{
+    Replay replay;
+    for(const BasePlayerInfo& player : players)
+        replay.addPlayer(player);
+    replay.ggs.rareLandBears = true;
+    TmpFile tmpFile;
+    BOOST_TEST_REQUIRE(tmpFile.isValid());
+    tmpFile.close();
+    bfs::remove(tmpFile.filePath);
+    BOOST_TEST_REQUIRE(replay.startRecording(tmpFile.filePath, map, 42));
+    GlobalGameSettings ggs = replay.ggs;
+    Game game(ggs, 0u, players);
+    PlayerGameCommands cmds = GetTestCommands().create(game).result;
+    addReplayCmds(replay, cmds);
+    BOOST_TEST_REQUIRE(replay.stopRecording());
+
+    Replay loaded;
+    BOOST_TEST_REQUIRE(loaded.loadHeader(tmpFile.filePath));
+    BOOST_TEST(loaded.getMinorVersion() == 6u);
+    MapInfo newMap;
+    BOOST_TEST_REQUIRE(loaded.loadGameData(newMap));
+    BOOST_TEST(loaded.ggs.rareLandBears);
+    BOOST_TEST(!loaded.ggs.wildlifeMask.has_value());
+}
+
 BOOST_FIXTURE_TEST_CASE(ReplayWithMap, ReplayMapFixture)
 {
     Replay replay;
@@ -527,6 +619,7 @@ BOOST_FIXTURE_TEST_CASE(ReplayWithMap, ReplayMapFixture)
     for(const BasePlayerInfo& player : players)
         replay.addPlayer(player);
     replay.ggs.speed = GameSpeed::VeryFast;
+    replay.ggs.wildlifeMask = 0u;
 
     TmpFile tmpFile;
     BOOST_TEST_REQUIRE(tmpFile.isValid());
@@ -556,6 +649,7 @@ BOOST_FIXTURE_TEST_CASE(ReplayWithMap, ReplayMapFixture)
     {
         Replay loadReplay;
         BOOST_TEST_REQUIRE(loadReplay.loadHeader(tmpFile.filePath));
+        BOOST_TEST(loadReplay.getMinorVersion() == 5u);
         BOOST_TEST(loadReplay.getSaveTime() == replay.getSaveTime());
         BOOST_TEST(loadReplay.getMapName() == "MapTitle");
         BOOST_TEST_REQUIRE(loadReplay.getPlayerNames().size() == 3u);
@@ -587,6 +681,8 @@ BOOST_FIXTURE_TEST_CASE(ReplayWithMap, ReplayMapFixture)
             }
         }
         BOOST_TEST(loadReplay.ggs.speed == replay.ggs.speed);
+        BOOST_REQUIRE(loadReplay.ggs.wildlifeMask.has_value());
+        BOOST_TEST(*loadReplay.ggs.wildlifeMask == 0u);
         BOOST_TEST(loadReplay.getSeed() == replay.getSeed());
         BOOST_TEST(newMap.type == map.type);
         BOOST_TEST(newMap.title == map.title);
@@ -710,6 +806,7 @@ BOOST_FIXTURE_TEST_CASE(ReplayWithSavegame, RandWorldFixture)
     {
         Replay loadReplay;
         BOOST_TEST_REQUIRE(loadReplay.loadHeader(tmpFile.filePath));
+        BOOST_TEST(loadReplay.getMinorVersion() == 4u);
         BOOST_TEST(loadReplay.getSaveTime() == replay.getSaveTime());
         BOOST_TEST(loadReplay.getMapName() == "MapTitle");
         BOOST_TEST_REQUIRE(loadReplay.getPlayerNames().size() == 3u);
@@ -746,6 +843,7 @@ BOOST_FIXTURE_TEST_CASE(ReplayWithSavegame, RandWorldFixture)
         BOOST_TEST(newMap.title == map.title);
         BOOST_TEST(newMap.filepath == map.filepath);
 
+        BOOST_TEST(newMap.savegame->getMinorVersion() == 1u);
         BOOST_REQUIRE_EQUAL_COLLECTIONS(newMap.savegame->sgd.getData(),                                    //-V807
                                         newMap.savegame->sgd.getData() + newMap.savegame->sgd.getLength(), //-V807
                                         map.savegame->sgd.getData(),
@@ -755,21 +853,44 @@ BOOST_FIXTURE_TEST_CASE(ReplayWithSavegame, RandWorldFixture)
     }
 }
 
-BOOST_FIXTURE_TEST_CASE(HuntedAnimalKeepsFacingThroughDeathAndReload, EmptyWorldFixture1P)
+BOOST_AUTO_TEST_CASE(WildlifeChoicesRespectHabitatsAndAppearance)
 {
-    ggs.setSelection(AddonId::BROOD_GRAPHICS, 1);
+    const auto mask = wildlife::bit(Species::Stag, 2) | wildlife::bit(Species::Stag, 3);
+    unsigned seen = 0;
+    for(unsigned id = 1; id < 128; ++id)
+    {
+        BOOST_REQUIRE(!wildlife::chooseSpecies(0, Species::Stag, id));
+        BOOST_REQUIRE(!wildlife::chooseSpecies(mask, Species::Duck, id));
+        BOOST_REQUIRE(!wildlife::chooseSpecies(mask, Species::PolarBear, id));
+        BOOST_REQUIRE(wildlife::chooseSpecies(mask, Species::RabbitGrey, id) == Species::Stag);
+        seen |= wildlife::bit(Species::Stag, wildlife::chooseSet(mask, Species::Stag, id));
+    }
+    BOOST_TEST(seen == mask);
+}
+
+static void checkHuntedAnimal(EmptyWorldFixture1P& fixture, Species species)
+{
+    auto& ggs = fixture.ggs;
+    auto& world = fixture.world;
+    auto& em = fixture.em;
+    auto& game = fixture.game;
+    ggs.rareLandBears = species == Species::PolarBear;
+    ggs.setSelection(AddonId::BROOD_GRAPHICS, ggs.rareLandBears ? 0u : 1u);
+    ggs.wildlifeMask = wildlife::bit(species, 2) | wildlife::bit(species, 3);
     const MapPoint hut(4, 4);
     const MapPoint spawn(6, 5);
     auto* workplace = static_cast<nobUsual*>(BuildingFactory::createBuilding(world, BuildingType::Hunter, hut, 0,
                                                                             Nation::Romans));
     auto& hunter = world.addFigure(hut, std::make_unique<nofHunter>(hut, 0, workplace));
-    auto& prey = world.addFigure(spawn, std::make_unique<noAnimal>(Species::Stag, spawn));
+    auto& prey = world.addFigure(spawn, std::make_unique<noAnimal>(species, spawn));
     prey.startLiving();
     workplace->gotWorker(Job::Hunter, hunter);
     hunter.actAtFirst();
     for(unsigned i = 0; i < 1200 && !prey.isReadyForShooting(); ++i)
         em.executeNextGF();
     BOOST_REQUIRE(prey.isReadyForShooting());
+    const auto appearance = prey.wildlifeSet();
+    BOOST_REQUIRE((appearance == 2 || appearance == 3));
     const auto facing = prey.getCurMoveDir();
     const auto pos = prey.getPos();
     for(unsigned i = 0; i < 500 && !prey.canBeSkinned(); ++i)
@@ -790,8 +911,19 @@ BOOST_FIXTURE_TEST_CASE(HuntedAnimalKeepsFacingThroughDeathAndReload, EmptyWorld
             restored = static_cast<const noAnimal*>(&figure);
     BOOST_REQUIRE(restored);
     BOOST_REQUIRE(restored->canBeSkinned());
-    BOOST_REQUIRE(restored->getSpecies() == Species::Stag);
+    BOOST_REQUIRE(restored->getSpecies() == species);
     BOOST_REQUIRE(restored->getCurMoveDir() == facing);
+    BOOST_TEST(restored->wildlifeSet() == appearance);
+}
+
+BOOST_FIXTURE_TEST_CASE(HuntedAnimalKeepsFacingThroughDeathAndReload, EmptyWorldFixture1P)
+{
+    checkHuntedAnimal(*this, Species::Stag);
+}
+
+BOOST_FIXTURE_TEST_CASE(HuntedLandBearKeepsFacingThroughDeathAndReload, EmptyWorldFixture1P)
+{
+    checkHuntedAnimal(*this, Species::PolarBear);
 }
 
 BOOST_FIXTURE_TEST_CASE(SerializeHunter, EmptyWorldFixture1P)

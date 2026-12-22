@@ -5,6 +5,8 @@
 #include "noAnimal.h"
 #include "EventManager.h"
 #include "GameEvent.h"
+#include "GlobalGameSettings.h"
+#include "gameData/Wildlife.h"
 #include "LeatherLoader.h"
 #include "Loader.h"
 #include "SerializedGameData.h"
@@ -54,6 +56,25 @@ noAnimal::noAnimal(SerializedGameData& sgd, const unsigned obj_id)
         skinner = sgd.popObject<nofSkinner>(GO_Type::NofSkinner);
 }
 
+void noAnimal::spawn(GameWorldBase& gameWorld, Species requested, MapPoint pos)
+{
+    if(const auto mask = gameWorld.getGGS().wildlifeMask)
+    {
+        const auto choice = wildlife::chooseSpecies(*mask, requested, GameObject::getObjIDCounter() + 1);
+        if(!choice)
+            return;
+        requested = *choice;
+    }
+    gameWorld.addFigure(pos, std::make_unique<noAnimal>(requested, pos)).startLiving();
+}
+
+unsigned noAnimal::wildlifeSet() const
+{
+    // Both the ID and the match settings survive saves. Choosing artwork must never advance the game RNG.
+    const auto& mask = world->getGGS().wildlifeMask;
+    return mask ? wildlife::chooseSet(*mask, species, getObjId()) : LOADER.defaultWildlifeSet();
+}
+
 void noAnimal::startLiving()
 {
     // anfangen zu laufen
@@ -62,7 +83,7 @@ void noAnimal::startLiving()
 
 void noAnimal::draw(DrawPoint drawPt)
 {
-    // Tier zeichnen
+    const unsigned set = wildlifeSet();
 
     switch(state)
     {
@@ -76,11 +97,11 @@ void noAnimal::draw(DrawPoint drawPt)
             drawPt += calcWalkingRelative();
 
             const unsigned steps =
-              LOADER.usesBroodWildlife() ? ANIMAL_MAX_ANIMATION_STEPS : ANIMALCONSTS[species].animation_steps;
+              set != 0 ? ANIMAL_MAX_ANIMATION_STEPS : ANIMALCONSTS[species].animation_steps;
             const unsigned aniStep = GAMECLIENT.interpolate(ASCENT_ANIMATION_STEPS[getAscent()], current_ev) % steps;
 
             // Zeichnen
-            LOADER.getAnimalSprite(species, getCurMoveDir(), aniStep).draw(drawPt);
+            LOADER.getAnimalSprite(species, getCurMoveDir(), aniStep, set).draw(drawPt);
 
             // Bei Enten und Schafen: Soll ein Sound gespielt werden?
             if(species == Species::Duck || species == Species::Sheep)
@@ -103,7 +124,7 @@ void noAnimal::draw(DrawPoint drawPt)
         case State::Paused:
         {
             // Stehend zeichnen
-            LOADER.getAnimalSprite(species, getCurMoveDir(), 0).draw(drawPt);
+            LOADER.getAnimalSprite(species, getCurMoveDir(), 0, set).draw(drawPt);
         }
         break;
         case State::Dead:
@@ -113,18 +134,18 @@ void noAnimal::draw(DrawPoint drawPt)
             // Disappearing directly, so its collapse overlaps the start of fading.
             const bool fading = state == State::Disappearing;
             unsigned step = Loader::broodDeathSteps - 1;
-            if(LOADER.usesBroodWildlife() && current_ev && (!fading || !ANIMALCONSTS[species].dead_id))
+            if(set != 0 && current_ev && (!fading || !ANIMALCONSTS[species].dead_id))
             {
                 const unsigned elapsed = GAMECLIENT.interpolate(current_ev->length, current_ev);
                 step = std::min(step, elapsed / 3u);
             }
             const auto alpha =
               static_cast<unsigned char>(fading ? 255u - GAMECLIENT.interpolate(255u, current_ev) : 255u);
-            auto& corpse = LOADER.getDeadAnimalSprite(species, getCurMoveDir(), step);
+            auto& corpse = LOADER.getDeadAnimalSprite(species, getCurMoveDir(), step, set);
             if(!corpse.empty())
                 corpse.draw(drawPt, setAlpha(COLOR_WHITE, alpha));
             else if(fading)
-                LOADER.getAnimalSprite(species, getCurMoveDir(), 0).draw(drawPt, setAlpha(COLOR_WHITE, alpha));
+                LOADER.getAnimalSprite(species, getCurMoveDir(), 0, set).draw(drawPt, setAlpha(COLOR_WHITE, alpha));
         }
         break;
     }
@@ -282,37 +303,39 @@ helpers::OptionalEnum<Direction> noAnimal::findDir()
             // Enten schwimmen nur auf dem Wasser --> muss daher Wasser sein
             if(worldDesc.get(tLeft).kind == TerrainKind::Water && worldDesc.get(tRight).kind == TerrainKind::Water)
                 return dir;
-        } else if(species == Species::PolarBear)
+            continue;
+        }
+        if(species == Species::PolarBear)
         {
-            // Polarbären laufen nur auf Schnee rum
             if(worldDesc.get(tLeft).kind == TerrainKind::Snow && worldDesc.get(tRight).kind == TerrainKind::Snow)
                 return dir;
-        } else
-        {
-            // Die anderen Tiere dürfen nur auf Wiesen,Savannen usw. laufen, nicht auf Bergen oder in der Wüste!
-            if(!worldDesc.get(tLeft).isUsableByAnimals() || !worldDesc.get(tRight).isUsableByAnimals())
+            if(!world->getGGS().rareLandBears)
                 continue;
-
-            // Außerdem dürfen keine Hindernisse im Weg sein
-            const MapPoint dst = world->getNeighbour(pos, dir);
-            const noBase* no = world->getNO(dst);
-
-            if(no->getType() != NodalObjectType::Nothing && no->getType() != NodalObjectType::Environment
-               && no->getType() != NodalObjectType::Tree)
-                continue;
-
-            // Schließlich auch möglichst keine anderen Figuren bzw. Tiere
-            if(!world->getFigures(dst).empty())
-                continue;
-
-            // Und möglichst auch keine Straßen
-            for(const auto dir2 : helpers::EnumRange<Direction>{})
-            {
-                if(world->getPointRoad(dst, dir2) != PointRoad::None)
-                    return std::nullopt;
-            }
-            return dir;
+            // Away from snow, use the same terrain and obstacle checks as other land animals.
         }
+        // Die anderen Tiere dürfen nur auf Wiesen,Savannen usw. laufen, nicht auf Bergen oder in der Wüste!
+        if(!worldDesc.get(tLeft).isUsableByAnimals() || !worldDesc.get(tRight).isUsableByAnimals())
+            continue;
+
+        // Außerdem dürfen keine Hindernisse im Weg sein
+        const MapPoint dst = world->getNeighbour(pos, dir);
+        const noBase* no = world->getNO(dst);
+
+        if(no->getType() != NodalObjectType::Nothing && no->getType() != NodalObjectType::Environment
+           && no->getType() != NodalObjectType::Tree)
+            continue;
+
+        // Schließlich auch möglichst keine anderen Figuren bzw. Tiere
+        if(!world->getFigures(dst).empty())
+            continue;
+
+        // Und möglichst auch keine Straßen
+        for(const auto dir2 : helpers::EnumRange<Direction>{})
+        {
+            if(world->getPointRoad(dst, dir2) != PointRoad::None)
+                return std::nullopt;
+        }
+        return dir;
     }
 
     // kein Weg mehr gefunden

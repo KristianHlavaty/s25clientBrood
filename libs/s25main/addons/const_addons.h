@@ -30,7 +30,7 @@
 // 012 MichalLabuda
 // 013 Morgan
 // 014 LittleFox
-// 015 Brood Swarm fork
+// 015 Brood Swarm fork (0x01500001 and 0x01500002 are reserved for wildlife settings in GlobalGameSettings)
 
 // Do not forget to add your Addon to GlobalGameSettings::registerAllAddons @ GlobalGameSettings.cpp!
 // Never use a number twice!

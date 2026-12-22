@@ -44,6 +44,7 @@ public:
     SerializedGameData sgd;
 
 protected:
+    uint8_t getWriteMinorVersion() const override;
     void writeGameData(BinaryFile& file);
     bool readGameData(BinaryFile& file);
 };

@@ -12,6 +12,8 @@
 #include "addons/const_addons.h"
 #include "buildings/nobHQ.h"
 #include "factories/BuildingFactory.h"
+#include "helpers/EnumArray.h"
+#include "helpers/EnumRange.h"
 #include "helpers/IdRange.h"
 #include "helpers/Range.h"
 #include "helpers/containerUtils.h"
@@ -28,6 +30,7 @@
 #include "gameTypes/ShipDirection.h"
 #include "gameData/MaxPlayers.h"
 #include "gameData/TerrainDesc.h"
+#include "gameData/Wildlife.h"
 #include "libsiedler2/Archiv.h"
 #include "libsiedler2/ArchivItem_Map.h"
 #include "libsiedler2/ArchivItem_Map_Header.h"
@@ -35,8 +38,10 @@
 #include "s25util/Log.h"
 #include <boost/filesystem/operations.hpp>
 #include <algorithm>
+#include <array>
 #include <map>
 #include <queue>
+#include <vector>
 
 class noBase;
 
@@ -465,9 +470,134 @@ void MapLoader::placeObjects(const libsiedler2::ArchivItem_Map& map)
     }
 }
 
+namespace {
+struct WildlifeSites
+{
+    std::vector<MapPoint> marked, fallback;
+
+    bool empty() const { return marked.empty() && fallback.empty(); }
+
+    MapPoint take()
+    {
+        auto& sites = marked.empty() ? fallback : marked;
+        const auto index = RANDOM.rand(RANDOM_CONTEXT2(0), static_cast<int>(sites.size()));
+        const auto pos = sites[index];
+        sites[index] = sites.back();
+        sites.pop_back();
+        return pos;
+    }
+};
+
+bool isOpenForWildlife(const GameWorldBase& world, MapPoint pt)
+{
+    const auto type = world.getNO(pt)->getType();
+    return type == NodalObjectType::Nothing || type == NodalObjectType::Environment || type == NodalObjectType::Tree;
+}
+
+void placeCustomWildlife(GameWorldBase& world, const libsiedler2::ArchivItem_Map& map, uint32_t mask)
+{
+    if(!mask)
+        return;
+
+    const bool bears = wildlife::enabled(mask, Species::PolarBear);
+    const bool rareBears = bears && world.getGGS().rareLandBears;
+    const bool ducks = wildlife::enabled(mask, Species::Duck);
+    const bool land = std::any_of(wildlife::land.begin(), wildlife::land.end(),
+                                  [mask](Species species) { return wildlife::enabled(mask, species); });
+
+    // Keep the map's population budget and prefer its original sites. A selection can
+    // require habitats the map author didn't use, so retain alternatives as well.
+    unsigned population = 0;
+    WildlifeSites snow, water, ground;
+    RTTR_FOREACH_PT(MapPoint, world.getSize())
+    {
+        const auto marker = map.getMapDataAt(libsiedler2::MapLayer::Animals, pt.x, pt.y);
+        const bool marked = marker >= 1 && marker <= 6;
+        if(marked)
+            ++population;
+
+        // Like noAnimal::findDir, require a walkable edge, including on narrow shores.
+        // Each point enters at most one pool so sampling cannot stack animals.
+        const auto around = world.getTerrainsAround(pt);
+        for(const auto dir : helpers::EnumRange<Direction>{})
+        {
+            const auto& left = world.getDescription().get(around[dir - 1u]);
+            const auto& right = world.getDescription().get(around[dir]);
+            WildlifeSites* sites;
+            if(ducks && left.kind == TerrainKind::Water && right.kind == TerrainKind::Water)
+                sites = &water;
+            else if(bears && left.kind == TerrainKind::Snow && right.kind == TerrainKind::Snow)
+                sites = &snow;
+            else if((land || rareBears) && left.isUsableByAnimals() && right.isUsableByAnimals() && isOpenForWildlife(world, pt)
+                    && isOpenForWildlife(world, world.getNeighbour(pt, dir)))
+                sites = &ground;
+            else
+                continue;
+            (marked ? sites->marked : sites->fallback).push_back(pt);
+            break;
+        }
+    }
+
+    // Reserve the rare quota before distributing the rest. On an unpopulated
+    // map the explicit option can introduce one bear without any other animals.
+    if(rareBears)
+    {
+        // With no explicit mask this is the fallback for a map without
+        // eligible land markers. Its original animals are already accounted for.
+        const unsigned quota = world.getGGS().wildlifeMask ? wildlife::startingBears(population) : 1u;
+        for(unsigned i = 0; i < quota && (!ground.empty() || !snow.empty()); ++i)
+        {
+            noAnimal::spawn(world, Species::PolarBear, (ground.empty() ? snow : ground).take());
+            if(population)
+                --population;
+        }
+    }
+
+    auto sitesFor = [&](Species species) -> WildlifeSites& {
+        return species == Species::Duck ? water : species == Species::PolarBear ? snow : ground;
+    };
+
+    // The next object ID fixes the appearance for each species, including after reload.
+    // Prefer underrepresented appearances and use synchronized rolls to break ties.
+    helpers::EnumArray<std::array<unsigned, 4>, Species> counts{};
+    std::vector<Species> choices;
+    choices.reserve(helpers::NumEnumValues_v<Species>);
+    for(unsigned i = 0; i < population; ++i)
+    {
+        const unsigned id = GameObject::getObjIDCounter() + 1;
+        unsigned least = population;
+        choices.clear();
+        for(const auto species : helpers::EnumRange<Species>{})
+        {
+            if((rareBears && species == Species::PolarBear) || !wildlife::enabled(mask, species)
+               || sitesFor(species).empty())
+                continue;
+            const unsigned count = counts[species][wildlife::chooseSet(mask, species, id)];
+            if(count < least)
+            {
+                least = count;
+                choices.clear();
+            }
+            if(count == least)
+                choices.push_back(species);
+        }
+        if(choices.empty())
+            break;
+        const auto species = choices[RANDOM.rand(RANDOM_CONTEXT2(0), static_cast<int>(choices.size()))];
+        ++counts[species][wildlife::chooseSet(mask, species, id)];
+        noAnimal::spawn(world, species, sitesFor(species).take());
+    }
+}
+} // namespace
+
 void MapLoader::placeAnimals(const libsiedler2::ArchivItem_Map& map)
 {
-    // Tiere auslesen
+    if(const auto mask = world_.getGGS().wildlifeMask)
+        return placeCustomWildlife(world_, map, *mask);
+
+    const bool rareBears = world_.getGGS().rareLandBears;
+    unsigned population = 0;
+    std::vector<std::pair<MapPoint, Species>> landMarkers;
     RTTR_FOREACH_PT(MapPoint, world_.getSize())
     {
         Species species;
@@ -494,8 +624,47 @@ void MapLoader::placeAnimals(const libsiedler2::ArchivItem_Map& map)
                 continue;
         }
 
-        world_.addFigure(pt, std::make_unique<noAnimal>(species, pt)).startLiving();
+        ++population;
+        if(rareBears && species != Species::Duck)
+            landMarkers.emplace_back(pt, species);
+        else
+            noAnimal::spawn(world_, species, pt);
     }
+    if(!rareBears)
+        return;
+
+    // Preserve authored species and positions in environment-following mode.
+    // Sample eligible markers without replacement, leaving ducks on water.
+    std::vector<unsigned> eligible;
+    for(unsigned i = 0; i < landMarkers.size(); ++i)
+    {
+        const auto pt = landMarkers[i].first;
+        if(!isOpenForWildlife(world_, pt))
+            continue;
+        for(const auto dir : helpers::EnumRange<Direction>{})
+        {
+            const auto terrain = world_.getTerrain(pt, dir);
+            if(world_.getDescription().get(terrain.left).isUsableByAnimals()
+               && world_.getDescription().get(terrain.right).isUsableByAnimals()
+               && isOpenForWildlife(world_, world_.getNeighbour(pt, dir)))
+            {
+                eligible.push_back(i);
+                break;
+            }
+        }
+    }
+    if(eligible.empty())
+        placeCustomWildlife(world_, map, wildlife::bit(Species::PolarBear, 0));
+    const auto quota = wildlife::startingBears(population);
+    for(unsigned i = 0; i < quota && !eligible.empty(); ++i)
+    {
+        const auto index = RANDOM.rand(RANDOM_CONTEXT2(0), static_cast<int>(eligible.size()));
+        landMarkers[eligible[index]].second = Species::PolarBear;
+        eligible[index] = eligible.back();
+        eligible.pop_back();
+    }
+    for(const auto& [pt, species] : landMarkers)
+        noAnimal::spawn(world_, species, pt);
 }
 
 bool MapLoader::placeHQs(GameWorldBase& world, const std::vector<MapPoint>& hqPositions, const bool addStartWares)

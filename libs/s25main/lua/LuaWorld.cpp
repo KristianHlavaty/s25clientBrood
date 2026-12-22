@@ -95,7 +95,7 @@ bool LuaWorld::addStaticObject(int x, int y, unsigned id, unsigned file /* = 0xF
 void LuaWorld::addAnimal(int x, int y, lua::SafeEnum<Species> species)
 {
     MapPoint pos = gw.makeMapPoint(Position(x, y));
-    gw.addFigure(pos, std::make_unique<noAnimal>(species, pos)).startLiving();
+    noAnimal::spawn(gw, species, pos);
 }
 
 void LuaWorld::setComputerBarrier(unsigned radius, unsigned short x, unsigned short y)

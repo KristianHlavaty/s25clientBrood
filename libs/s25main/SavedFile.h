@@ -69,6 +69,9 @@ public:
     GlobalGameSettings ggs;
 
 protected:
+    /// Use the oldest compatible minor version for this match, independently of the reader's maximum.
+    virtual uint8_t getWriteMinorVersion() const = 0;
+
     /// Last error message during loading
     std::string lastErrorMsg;
 

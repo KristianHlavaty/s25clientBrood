@@ -88,6 +88,7 @@ public:
     bool usesFishFix() const { return getMinorVersion() >= 3; }
 
 protected:
+    uint8_t getWriteMinorVersion() const override;
     BinaryFile file_;
     std::unique_ptr<TmpFile> uncompressedDataFile_; /// Used when reading a compressed replay
     boost::filesystem::path filepath_;              /// Path to current file

@@ -8,12 +8,16 @@
 #include "WindowManager.h"
 #include "addons/Addon.h"
 #include "commonDefines.h"
+#include "controls/ctrlGroup.h"
+#include "controls/ctrlTextButton.h"
 #include "controls/ctrlOptionGroup.h"
 #include "controls/ctrlScrollBar.h"
 #include "helpers/containerUtils.h"
 #include "iwAddonPresets.h"
+#include "iwWildlife.h"
 #include "gameData/const_gui_ids.h"
 #include "s25util/colors.h"
+#include <bitset>
 #include <utility>
 
 namespace {
@@ -27,6 +31,7 @@ enum
     ID_btLoadPreset,
     ID_grpAddonGroup,
     ID_scroll,
+    ID_grpWildlife,
     ID_grpAddonsStart
 };
 /// Breite der Scrollbar
@@ -96,11 +101,98 @@ iwAddons::iwAddons(GlobalGameSettings& ggs, Window* parent, AddonChangeAllowed p
 
 iwAddons::~iwAddons() = default;
 
+void iwAddons::enableWildlife(unsigned landscapeSet, bool editable)
+{
+    landscapeSet_ = landscapeSet;
+    editWildlife_ = editable && policy_ == AddonChangeAllowed::All;
+    wildlifeMask_ = ggs.wildlifeMask;
+    rareLandBears_ = ggs.rareLandBears;
+    for(const auto& gui : addonGuis_)
+    {
+        if(gui->getAddon().getId() == AddonId::BROOD_GRAPHICS)
+            environmentGui_ = gui.get();
+        else if(gui->getAddon().getId() == AddonId::MORE_ANIMALS)
+            spawnRateGui_ = gui.get();
+    }
+    // Match GlobalGameSettings::registerAddon, which sorts the translated names.
+    const std::string label = _("Wildlife selection");
+    wildlifeIndex_ = 0;
+    while(wildlifeIndex_ < addonGuis_.size() && addonGuis_[wildlifeIndex_]->getAddon().getName() <= label)
+        ++wildlifeIndex_;
+    auto* row = addGroup(ID_grpWildlife);
+    row->addImageButton(1, DrawPoint(20, 0), Extent(22, 22), TextureColor::Grey, LOADER.getImageN("io", 21),
+                        _("Choose which animals appear in this match. Default follows the environment."));
+    row->addText(0, DrawPoint(52, 4), label, COLOR_YELLOW, FontStyle{}, NormalFont);
+    row->addTextButton(2, DrawPoint(430, 0), Extent(220, 22), TextureColor::Green2, "", NormalFont);
+    updateWildlifeButton();
+    updateView(static_cast<AddonGroup>(getCtrl<ctrlOptionGroup>(ID_grpAddonGroup)->getSelection()));
+}
+
+void iwAddons::updateWildlifeButton()
+{
+    auto* button = getCtrl<ctrlGroup>(ID_grpWildlife)->getCtrl<ctrlTextButton>(2);
+    std::string status = _("Default");
+    if(wildlifeMask_ && !*wildlifeMask_)
+        status = _("None");
+    else if(wildlifeMask_ || rareLandBears_)
+        status = std::string(_("Custom")) + " (" + std::to_string(std::bitset<32>(wildlifeMask_.value_or(255)).count()) + ")";
+    button->setText(std::string(editWildlife_ ? _("Configure") : _("View")) + " - " + status);
+    button->setTooltip(editWildlife_ ? _("Configure animals...") : _("View animals..."));
+}
+
+void iwAddons::msgPaintBefore()
+{
+    IngameWindow::msgPaintBefore();
+    if(!landscapeSet_)
+        return;
+    if(policy_ == AddonChangeAllowed::None)
+    {
+        for(auto* gui : {environmentGui_, spawnRateGui_})
+        {
+            if(!gui)
+                continue;
+            const auto value = ggs.getSelection(gui->getAddon().getId());
+            if(gui->getStatus() != value)
+                gui->setStatus(value);
+        }
+    }
+    if(!editWildlife_ && (wildlifeMask_ != ggs.wildlifeMask || rareLandBears_ != ggs.rareLandBears))
+    {
+        wildlifeMask_ = ggs.wildlifeMask;
+        rareLandBears_ = ggs.rareLandBears;
+        updateWildlifeButton();
+    }
+}
+
+void iwAddons::msgGroupButtonClick(unsigned group_id, unsigned ctrl_id)
+{
+    if(group_id != ID_grpWildlife || ctrl_id != 2 || !landscapeSet_ || shouldBeClosed())
+        return;
+
+    const bool brood = environmentGui_ && !isReadOnly(AddonId::BROOD_GRAPHICS)
+                         ? environmentGui_->getStatus() != 0
+                         : ggs.isEnabled(AddonId::BROOD_GRAPHICS);
+
+    iwWildlife::Apply apply;
+    if(editWildlife_)
+    {
+        apply = [this](iwWildlife::Mask selection, bool rare) {
+            wildlifeMask_ = selection;
+            rareLandBears_ = rare;
+            updateWildlifeButton();
+        };
+    }
+    WINDOWMANAGER.show(std::make_unique<iwWildlife>(wildlifeMask_, brood ? *landscapeSet_ : 0u, rareLandBears_,
+                                                   std::move(apply)));
+}
+
 void iwAddons::close()
 {
     // Close an open save/load preset window: the load window holds a callback into this window,
     // so it must not outlive it
     WINDOWMANAGER.close(CGI_ADDON_PRESETS);
+    if(landscapeSet_)
+        WINDOWMANAGER.close(CGI_WILDLIFE);
     IngameWindow::close();
 }
 
@@ -117,6 +209,11 @@ void iwAddons::msgButtonClick(const unsigned ctrl_id)
                 for(const auto& gui : addonGuis_)
                     ggs.setSelection(gui->getAddon().getId(), gui->getStatus());
 
+                if(editWildlife_)
+                {
+                    ggs.wildlifeMask = wildlifeMask_;
+                    ggs.rareLandBears = rareLandBears_;
+                }
                 switch(policy_)
                 {
                     default: break;
@@ -151,6 +248,12 @@ void iwAddons::msgButtonClick(const unsigned ctrl_id)
             break;
 
         case ID_btS2Defaults: // Load S2 Defaults
+            if(editWildlife_)
+            {
+                wildlifeMask_.reset();
+                rareLandBears_ = false;
+                updateWildlifeButton();
+            }
             for(const auto& gui : addonGuis_)
             {
                 const Addon& addon = gui->getAddon();
@@ -168,21 +271,27 @@ void iwAddons::updateView(const AddonGroup selection)
     const unsigned scrollPosEnd = scrollPos + scrollbar->getPageSize();
     unsigned short y = 90;
     unsigned short numAddonsInCurCategory = 0;
-    for(const auto& gui : addonGuis_)
-    {
-        const bool isVisible = bitset::any(gui->getAddon().getGroups(), selection);
-        Window& group = gui->getWindow();
-
-        // Don't show addon's gui if addon is beyond selected group or is beyond current page scope
-        if(isVisible && numAddonsInCurCategory >= scrollPos && numAddonsInCurCategory < scrollPosEnd)
+    auto placeRow = [&](Window& row, bool included) {
+        const bool visible = included && numAddonsInCurCategory >= scrollPos && numAddonsInCurCategory < scrollPosEnd;
+        row.setVisible(visible);
+        if(visible)
         {
-            group.setVisible(true);
-            group.setPos({group.getPos().x, y});
+            row.setPos({row.getPos().x, y});
             y += AddonGuiLineHeight;
-        } else
-            group.setVisible(false);
-        if(isVisible)
+        }
+        if(included)
             ++numAddonsInCurCategory;
+    };
+
+    for(unsigned i = 0; i <= addonGuis_.size(); ++i)
+    {
+        if(landscapeSet_ && i == wildlifeIndex_)
+            placeRow(*getCtrl<ctrlGroup>(ID_grpWildlife), bitset::any(selection, AddonGroup::GamePlay));
+        if(i < addonGuis_.size())
+        {
+            auto& gui = *addonGuis_[i];
+            placeRow(gui.getWindow(), bitset::any(gui.getAddon().getGroups(), selection));
+        }
     }
     scrollbar->setRange(numAddonsInCurCategory);
 }

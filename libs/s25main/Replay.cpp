@@ -42,7 +42,17 @@ uint8_t Replay::getLatestMinorVersion() const
     //      startReplay function for detailed description)
     // 8.3  Remove invalid fish for replays started from start (i.e. map instead of savegame)
     // 8.4  Hunter/skinner/AI search for animals in a circle instead of a square (radius-based)
-    return 4;
+    // 8.5: Explicit wildlife selection alters spawning and must be understood by the reader.
+    // 8.6: Rare land bears change movement and spawning even with the default wildlife set.
+    return 6;
+}
+
+uint8_t Replay::getWriteMinorVersion() const
+{
+    // Keep default matches readable by v35. An explicit empty selection also changes simulation.
+    if(ggs.rareLandBears)
+        return getLatestMinorVersion();
+    return ggs.wildlifeMask ? 5 : 4;
 }
 
 uint8_t Replay::getLatestMajorVersion() const

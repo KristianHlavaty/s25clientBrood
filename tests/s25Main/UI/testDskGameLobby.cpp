@@ -3,6 +3,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "GameLobby.h"
+#include "GlobalGameSettings.h"
+#include "addons/Addon.h"
+#include "controls/ctrlCheck.h"
+#include "controls/ctrlComboBox.h"
+#include "ingameWindows/iwAddons.h"
 #include "ILobbyClient.hpp"
 #include "JoinPlayerInfo.h"
 #include "RTTR_Version.h"
@@ -13,18 +18,22 @@
 #include "controls/ctrlGroup.h"
 #include "controls/ctrlImageButton.h"
 #include "controls/ctrlOptionGroup.h"
+#include "controls/ctrlScrollBar.h"
 #include "desktops/dskGameLobby.h"
 #include "desktops/dskLobby.h"
 #include "driver/KeyEvent.h"
 #include "driver/MouseCoords.h"
 #include "ingameWindows/iwPlayerColor.h"
 #include "ingameWindows/iwPortrait.h"
+#include "ingameWindows/iwWildlife.h"
 #include "uiHelper/uiHelpers.hpp"
 #include "gameData/PortraitConsts.h"
 #include "liblobby/LobbyServerInfo.h"
 #include <rttr/test/LogAccessor.hpp>
 #include <turtle/mock.hpp>
 #include <boost/test/unit_test.hpp>
+#include <algorithm>
+#include <map>
 
 //-V:MOCK_METHOD:813
 //-V:MOCK_EXPECT:807
@@ -312,6 +321,255 @@ BOOST_FIXTURE_TEST_CASE(LobbyColorAvailabilityAndCancel, uiHelper::Fixture)
     BOOST_TEST(WINDOWMANAGER.getTopMostWindow() == previous);
     BOOST_TEST(local.isReady);
     BOOST_TEST(local.color == PLAYER_COLORS[1]);
+}
+
+BOOST_FIXTURE_TEST_CASE(AlphabeticalAddonTabs, uiHelper::Fixture)
+{
+    GlobalGameSettings ggs;
+    iwAddons settings(ggs, nullptr, AddonChangeAllowed::None);
+    settings.enableWildlife(1, false);
+    auto* tabs = settings.getCtrl<ctrlOptionGroup>(6);
+    auto* scroll = settings.getCtrl<ctrlScrollBar>(7);
+    for(const auto tab : {AddonGroup::All, AddonGroup::Military, AddonGroup::Economy, AddonGroup::GamePlay,
+                          AddonGroup::Other})
+    {
+        tabs->setSelection(static_cast<unsigned>(tab), true);
+        std::vector<std::string> expected;
+        for(unsigned i = 0; i < ggs.getNumAddons(); ++i)
+        {
+            const auto* addon = ggs.getAddon(i);
+            if(bitset::any(addon->getGroups(), tab))
+                expected.push_back(addon->getName());
+        }
+        if(bitset::any(tab, AddonGroup::GamePlay))
+            expected.push_back(settings.getCtrl<ctrlGroup>(8)->getCtrl<ctrlBaseText>(0)->getText());
+        std::sort(expected.begin(), expected.end());
+        do
+        {
+            const auto start = scroll->getScrollPos();
+            std::map<int, std::string> rows;
+            for(auto* group : settings.getCtrls<ctrlGroup>())
+                if(group->isVisible() && group->getID() >= 8)
+                    rows.emplace(group->getPos().y, group->getCtrl<ctrlBaseText>(0)->getText());
+            BOOST_REQUIRE_EQUAL(rows.size(), std::min<size_t>(scroll->getPageSize(), expected.size() - start));
+            unsigned index = start;
+            for(const auto& row : rows)
+                BOOST_TEST(row.second == expected[index++]);
+            scroll->scroll(scroll->getPageSize());
+            if(start == scroll->getScrollPos())
+            {
+                BOOST_TEST(index == expected.size());
+                break;
+            }
+        } while(true);
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(WildlifeInAddonSettings, uiHelper::Fixture)
+{
+    GlobalGameSettings ggs;
+    Window parent(nullptr, 0, DrawPoint(0, 0));
+    auto openSettings = [&](bool editable) -> Window& {
+        auto& settings = WINDOWMANAGER.show(std::make_unique<iwAddons>(
+          ggs, &parent, editable ? AddonChangeAllowed::All : AddonChangeAllowed::None));
+        settings.enableWildlife(2, editable);
+        auto* tabs = settings.getCtrl<ctrlOptionGroup>(6);
+        BOOST_REQUIRE(tabs);
+        tabs->setSelection(static_cast<unsigned>(AddonGroup::GamePlay), true);
+        auto* row = settings.getCtrl<ctrlGroup>(8);
+        BOOST_REQUIRE(row);
+        auto* scroll = settings.getCtrl<ctrlScrollBar>(7);
+        BOOST_REQUIRE(scroll);
+        while(!row->isVisible())
+        {
+            const auto before = scroll->getScrollPos();
+            scroll->scroll(1);
+            BOOST_REQUIRE(scroll->getScrollPos() > before);
+        }
+        BOOST_REQUIRE(row->getCtrl<ctrlButton>(2));
+        return settings;
+    };
+    auto openPicker = [](Window& settings) -> Window& {
+        settings.msgGroupButtonClick(8, 2);
+        auto* picker = dynamic_cast<iwWildlife*>(WINDOWMANAGER.getTopMostWindow());
+        BOOST_REQUIRE(picker);
+        return *picker;
+    };
+
+    // The preview should follow a pending graphics change, even before the lobby sees it.
+    auto& draft = openSettings(true);
+    ctrlCheck* graphics = nullptr;
+    for(auto* group : draft.getCtrls<ctrlGroup>())
+    {
+        const auto* label = group->getCtrl<ctrlBaseText>(0);
+        if(label && label->getText() == ggs.getAddon(AddonId::BROOD_GRAPHICS)->getName())
+            graphics = group->getCtrl<ctrlCheck>(2);
+    }
+    BOOST_REQUIRE(graphics);
+    graphics->setChecked(true);
+    auto& picker = openPicker(draft);
+    BOOST_TEST(picker.getCtrl<ctrlButton>(10)->getCheck()); // Wasteland
+    picker.msgButtonClick(14); // Clear
+    picker.msgButtonClick(16); // Apply to settings only
+    WINDOWMANAGER.draw();
+    BOOST_TEST(!ggs.wildlifeMask.has_value());
+    BOOST_TEST(!ggs.isEnabled(AddonId::BROOD_GRAPHICS));
+    auto& reopened = openPicker(draft);
+    BOOST_TEST(!reopened.getCtrl<ctrlButton>(0)->getCheck());
+    reopened.msgButtonClick(17);
+    WINDOWMANAGER.draw();
+    draft.msgButtonClick(2); // Abort outer settings
+    WINDOWMANAGER.draw();
+    BOOST_TEST(!ggs.wildlifeMask.has_value());
+    BOOST_TEST(!ggs.isEnabled(AddonId::BROOD_GRAPHICS));
+
+    auto& host = openSettings(true);
+    auto& all = openPicker(host);
+    all.msgButtonClick(13); // Select all
+    all.msgButtonClick(20); // Rare land bears
+    all.msgButtonClick(16);
+    WINDOWMANAGER.draw();
+    BOOST_TEST(!ggs.rareLandBears);
+    host.msgButtonClick(1);
+    WINDOWMANAGER.draw();
+    BOOST_REQUIRE(ggs.wildlifeMask.has_value());
+    BOOST_TEST(*ggs.wildlifeMask == UINT32_MAX);
+    BOOST_TEST(ggs.rareLandBears);
+
+    auto& client = openSettings(false);
+    ggs.setSelection(AddonId::BROOD_GRAPHICS, 0);
+    ggs.setSelection(AddonId::MORE_ANIMALS, 5);
+    WINDOWMANAGER.draw();
+    for(auto* group : client.getCtrls<ctrlGroup>())
+    {
+        const auto* label = group->getCtrl<ctrlBaseText>(0);
+        if(label && label->getText() == ggs.getAddon(AddonId::BROOD_GRAPHICS)->getName())
+            BOOST_TEST(!group->getCtrl<ctrlCheck>(2)->isChecked());
+        if(label && label->getText() == ggs.getAddon(AddonId::MORE_ANIMALS)->getName())
+            BOOST_TEST(group->getCtrl<ctrlComboBox>(2)->getSelection().value() == 5u);
+    }
+    auto& view = openPicker(client);
+    BOOST_TEST(!view.getCtrl<ctrlButton>(16));
+    BOOST_TEST(view.getCtrl<ctrlButton>(20)->getCheck());
+    static_cast<iwAddons&>(client).close();
+    WINDOWMANAGER.draw();
+    BOOST_TEST(!WINDOWMANAGER.getTopMostWindow());
+
+    auto& reset = openSettings(true);
+    reset.msgButtonClick(3); // Defaults
+    BOOST_TEST(ggs.rareLandBears);
+    reset.msgButtonClick(1);
+    WINDOWMANAGER.draw();
+    BOOST_TEST(!ggs.wildlifeMask.has_value());
+    BOOST_TEST(!ggs.rareLandBears);
+}
+
+BOOST_FIXTURE_TEST_CASE(WildlifePickerDraft, uiHelper::Fixture)
+{
+    std::vector<iwWildlife::Mask> applied;
+    auto save = [&](iwWildlife::Mask mask, bool) { applied.push_back(mask); };
+    auto& picker = WINDOWMANAGER.show(std::make_unique<iwWildlife>(std::nullopt, 2, false, save));
+    WINDOWMANAGER.draw();
+    auto click = [&](unsigned id) {
+        const auto* button = picker.getCtrl<ctrlButton>(id);
+        BOOST_REQUIRE(button);
+        MouseCoords mc(button->getDrawPos() + button->getSize() / 2);
+        WINDOWMANAGER.msgMouseMove(mc);
+        mc.ldown = true;
+        WINDOWMANAGER.msgLeftDown(mc);
+        mc.ldown = false;
+        WINDOWMANAGER.msgLeftUp(mc);
+    };
+    BOOST_TEST(picker.isModal());
+    BOOST_TEST(picker.getCtrl<ctrlButton>(10)->getCheck()); // Map defaults to Wasteland.
+    click(14); // Clear across every page.
+    for(unsigned page = 0; page < 4; ++page)
+    {
+        click(8 + page);
+        for(unsigned animal = 0; animal < 8; ++animal)
+            BOOST_TEST(!picker.getCtrl<ctrlButton>(animal)->getCheck());
+        click(page * 2 + 1);
+    }
+    BOOST_TEST(applied.empty());
+    click(16); // Apply a mix including the high bit.
+    static_cast<Window&>(picker).msgButtonClick(16);
+    BOOST_REQUIRE_EQUAL(applied.size(), 1u);
+    BOOST_REQUIRE(applied.front().has_value());
+    BOOST_TEST(*applied.front() == 0x80200802u);
+    WINDOWMANAGER.draw();
+
+    for(unsigned action : {12u, 13u, 14u, 15u})
+    {
+        auto& next = WINDOWMANAGER.show(std::make_unique<iwWildlife>(applied.front(), 2, false, save));
+        static_cast<Window&>(next).msgButtonClick(action);
+        static_cast<Window&>(next).msgButtonClick(16);
+        WINDOWMANAGER.draw();
+    }
+    BOOST_REQUIRE_EQUAL(applied.size(), 5u);
+    BOOST_TEST(!applied[1].has_value());
+    BOOST_TEST(applied[2].value() == UINT32_MAX);
+    BOOST_TEST(applied[3].value() == 0u);
+    BOOST_TEST(applied[4].value() != 0u);
+    auto& cancel = WINDOWMANAGER.show(std::make_unique<iwWildlife>(applied.front(), 2, false, save));
+    static_cast<Window&>(cancel).msgButtonClick(14);
+    WINDOWMANAGER.msgKeyDown(KeyEvent(KeyType::Escape));
+    WINDOWMANAGER.draw();
+    BOOST_TEST(applied.size() == 5u);
+    BOOST_TEST(!WINDOWMANAGER.getTopMostWindow());
+}
+
+BOOST_FIXTURE_TEST_CASE(WildlifePickerRareBears, uiHelper::Fixture)
+{
+    bool applied = false;
+    auto save = [&](iwWildlife::Mask mask, bool rare) {
+        BOOST_TEST(!mask.has_value());
+        applied = rare;
+    };
+    auto& picker = WINDOWMANAGER.show(std::make_unique<iwWildlife>(std::nullopt, 1, false, save));
+    auto* bears = picker.getCtrl<ctrlButton>(20);
+    BOOST_REQUIRE(bears);
+    auto click = [&](unsigned id) { static_cast<Window&>(picker).msgButtonClick(id); };
+    BOOST_TEST(!bears->getCheck());
+    click(20);
+    BOOST_TEST(bears->getCheck());
+    click(0); // Last bear deselected.
+    BOOST_TEST(!bears->getEnabled());
+    click(20);
+    BOOST_TEST(!bears->getCheck());
+    click(11);
+    click(0); // Winter bear.
+    BOOST_TEST(bears->getEnabled());
+    click(20);
+    BOOST_TEST(bears->getCheck());
+    click(12); // Default resets rare bears.
+    BOOST_TEST(!bears->getCheck());
+    click(20);
+    click(16);
+    BOOST_TEST(applied);
+    WINDOWMANAGER.draw();
+}
+
+BOOST_FIXTURE_TEST_CASE(WildlifePickerClient, uiHelper::Fixture)
+{
+    auto& view = WINDOWMANAGER.show(std::make_unique<iwWildlife>(0u, 0, false, iwWildlife::Apply{}));
+    BOOST_TEST(!view.getCtrl<ctrlButton>(16));
+    static_cast<Window&>(view).msgButtonClick(0);
+    BOOST_TEST(!view.getCtrl<ctrlButton>(0)->getCheck());
+    view.sync(0x80000000u, 0, false);
+    static_cast<Window&>(view).msgButtonClick(11);
+    BOOST_TEST(view.getCtrl<ctrlButton>(7)->getCheck());
+    static_cast<Window&>(view).msgButtonClick(14);
+    BOOST_TEST(view.getCtrl<ctrlButton>(7)->getCheck());
+    view.sync(std::nullopt, 1, true);
+    BOOST_TEST(!view.getCtrl<ctrlButton>(20)->getEnabled());
+    static_cast<Window&>(view).msgButtonClick(20);
+    BOOST_TEST(view.getCtrl<ctrlButton>(20)->getCheck());
+    BOOST_TEST(!view.getCtrl<ctrlButton>(7)->getCheck());
+    static_cast<Window&>(view).msgButtonClick(9);
+    BOOST_TEST(view.getCtrl<ctrlButton>(7)->getCheck());
+    static_cast<Window&>(view).msgButtonClick(17);
+    WINDOWMANAGER.draw();
+    BOOST_TEST(!WINDOWMANAGER.getTopMostWindow());
 }
 
 BOOST_AUTO_TEST_CASE(CheckServerVersionValidity)

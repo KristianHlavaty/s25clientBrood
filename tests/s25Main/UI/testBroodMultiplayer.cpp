@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Opt-in, two independent OS processes using production TCP client/server and simulation.
 #include "AsyncChecksum.h"
+#include "RttrForeachPt.h"
+#include "nodeObjs/noAnimal.h"
 #include "Game.h"
 #include "GameManager.h"
 #include "WindowManager.h"
@@ -44,6 +46,8 @@ BOOST_AUTO_TEST_CASE(BroodTwoProcessMultiplayer)
     const char* role = std::getenv("RTTR_MP_ROLE");
     if(!role) { BOOST_TEST_MESSAGE("Opt-in: run run_multiplayer_v18.py"); return; }
     const bool broodGraphics = std::getenv("RTTR_MP_BROOD_GRAPHICS") != nullptr;
+    const bool bears = std::getenv("RTTR_MP_LAND_BEARS") != nullptr;
+    const auto* wildlife = std::getenv("RTTR_MP_WILDLIFE");
     const bool host = std::string(role) == "host";
     const boost::filesystem::path root(std::getenv("RTTR_BROOD_TEST_ROOT"));
     const boost::filesystem::path user(std::getenv("RTTR_MP_USER"));
@@ -90,6 +94,13 @@ BOOST_AUTO_TEST_CASE(BroodTwoProcessMultiplayer)
                     ggs.objective=GameObjective::None;ggs.randomStartPosition=false;
                     if(std::getenv("RTTR_MP_ADDONS")) for(auto addon:{AddonId::WINE,AddonId::LEATHER,AddonId::CHARBURNER,AddonId::CATAPULT_GRAPHICS}) ggs.setSelection(addon,1);
                     ggs.setSelection(AddonId::BROOD_GRAPHICS, broodGraphics ? 1u : 0u);
+                    if(wildlife)
+                        ggs.wildlifeMask = static_cast<uint32_t>(std::stoul(wildlife, nullptr, 0));
+                    if(bears)
+                    {
+                        ggs.rareLandBears = true;
+                        ggs.setSelection(AddonId::MORE_ANIMALS, 5);
+                    }
                     ctrl.changeGlobalGameSettings(ggs);
                 }
                 configured=true;
@@ -102,6 +113,27 @@ BOOST_AUTO_TEST_CASE(BroodTwoProcessMultiplayer)
             if(!started) {
                 BOOST_REQUIRE(observer.game);
                 BOOST_TEST(observer.game->ggs_.isEnabled(AddonId::BROOD_GRAPHICS) == broodGraphics);
+                if(wildlife)
+                {
+                    BOOST_REQUIRE(observer.game->ggs_.wildlifeMask.has_value());
+                    BOOST_TEST(*observer.game->ggs_.wildlifeMask == std::stoul(wildlife, nullptr, 0));
+                }
+                if(bears)
+                {
+                    BOOST_TEST(observer.game->ggs_.rareLandBears);
+                    BOOST_TEST(observer.game->ggs_.getSelection(AddonId::MORE_ANIMALS) == 5u);
+                    const auto& world = observer.game->world_;
+                    unsigned count = 0;
+                    RTTR_FOREACH_PT(MapPoint, world.getSize())
+                    {
+                        for(const auto& figure : world.getFigures(pt))
+                            if(figure.getType() == NodalObjectType::Animal
+                               && static_cast<const noAnimal&>(figure).getSpecies() == Species::PolarBear)
+                                ++count;
+                    }
+                    BOOST_TEST_MESSAGE("Starting bears: " << count);
+                    BOOST_TEST(count > 0u);
+                }
                 client.onGameStart();client.toggleHumanAIPlayer(AI::Info(AI::Type::Default,AI::Level::Hard)); if(host) client.setNewSpeed(std::chrono::milliseconds(1));started=true; }
             const unsigned gf=client.getGFNumber();
             if(gf!=lastGF) {

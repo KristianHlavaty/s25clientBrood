@@ -16,7 +16,17 @@ std::string Savegame::getSignature() const
 uint8_t Savegame::getLatestMinorVersion() const
 {
     // 4.1: Portraits support
-    return 1;
+    // 4.2: Explicit wildlife selection alters spawning and must be understood by the reader.
+    // 4.3: Rare land bears change movement and spawning even with the default wildlife set.
+    return 3;
+}
+
+uint8_t Savegame::getWriteMinorVersion() const
+{
+    // Keep default matches readable by v35. An explicit empty selection also changes simulation.
+    if(ggs.rareLandBears)
+        return getLatestMinorVersion();
+    return ggs.wildlifeMask ? 2 : 1;
 }
 
 uint8_t Savegame::getLatestMajorVersion() const

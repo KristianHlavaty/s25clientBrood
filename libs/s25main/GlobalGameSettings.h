@@ -5,7 +5,9 @@
 #pragma once
 
 #include "gameTypes/GameSettingTypes.h"
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class Serializer;
@@ -34,6 +36,12 @@ public:
     Exploration exploration;
     bool teamView;
     bool randomStartPosition;
+
+    /// Per-match override. An absent value follows the environment, zero disables wildlife.
+    /// Each byte selects species by enum index, from low to high: original, Greenland, Wasteland, Winter.
+    std::optional<uint32_t> wildlifeMask;
+    /// Allow rare land spawns independently of the environment's default wildlife set.
+    bool rareLandBears = false;
 
     unsigned getNumAddons() const { return addons.size(); }
     const Addon* getAddon(unsigned idx, unsigned& status) const;

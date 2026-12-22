@@ -14,7 +14,7 @@ class AddonMoreAnimals : public AddonList
 {
 public:
     AddonMoreAnimals()
-        : AddonList(AddonId::MORE_ANIMALS, AddonGroup::Economy, _("More trees spawn animals"),
+        : AddonList(AddonId::MORE_ANIMALS, AddonGroup::Economy | AddonGroup::GamePlay, _("More trees spawn animals"),
                     _("Adjust the fraction of trees that spawn animals."),
                     {
                       _("default"),

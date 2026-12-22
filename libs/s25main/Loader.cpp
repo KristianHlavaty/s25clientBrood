@@ -37,6 +37,7 @@
 #include "gameData/JobConsts.h"
 #include "gameData/MilitaryConsts.h"
 #include "gameData/NationConsts.h"
+#include "gameData/Wildlife.h"
 #include "libsiedler2/ArchivItem_Font.h"
 #include "libsiedler2/ArchivItem_Palette.h"
 #include "libsiedler2/ArchivItem_PaletteAnimation.h"
@@ -75,6 +76,15 @@ static T convertChecked(libsiedler2::ArchivItem* item)
     RTTR_Assert(!item || res);
     return res;
 }
+
+struct Loader::WildlifePreviews
+{
+    using Frames = std::array<std::unique_ptr<glArchivItem_Bitmap_Raw>, ANIMAL_MAX_ANIMATION_STEPS>;
+    std::array<helpers::EnumArray<Frames, Species>, 4> frames;
+    std::array<helpers::EnumArray<bool, Species>, 4> attempted{};
+    libsiedler2::Archiv original;
+    bool triedOriginal = false;
+};
 
 Loader::Loader(Log& logger, const RttrConfig& config)
     : logger_(logger), config_(config), archiveLocator_(std::make_unique<ArchiveLocator>(logger)),
@@ -457,7 +467,8 @@ void Loader::loadDummyMapFiles()
     };
     broodWasteland_ = false;
     broodWinter_ = false;
-    broodWildlife_ = false;
+    defaultWildlifeSet_ = 0;
+    wildlifeMask_ = 0;
     broodEnvironment_.clear();
     broodObjects_.clear();
     map_gfx = &map;
@@ -606,6 +617,11 @@ constexpr helpers::EnumArray<ResourceId, Species> ashWildlifeSheets{
 constexpr helpers::EnumArray<ResourceId, Species> frostWildlifeSheets{
   {"bro_icefaun0", "bro_icefaun1", "bro_icefaun2", "bro_icefaun3",
    "bro_icefaun4", "bro_icefaun5", "bro_icefaun6", "bro_icefaun7"}};
+const ResourceId& wildlifeSheet(unsigned set, Species species)
+{
+    return (set == 3 ? frostWildlifeSheets : set == 2 ? ashWildlifeSheets : wildlifeSheets)[species];
+}
+
 constexpr unsigned wildlifeFrames = ANIMAL_MAX_ANIMATION_STEPS + Loader::broodDeathSteps;
 constexpr unsigned wildlifeCell = 64;
 
@@ -712,6 +728,73 @@ NationResourcesSource getNationResourcesSource(const Nation nation, bool isWinte
 }
 } // namespace
 
+void Loader::clearWildlifePreviews()
+{
+    wildlifePreviews_.reset();
+}
+
+ITexture* Loader::getWildlifePreview(unsigned set, Species species, unsigned frame)
+{
+    if(set >= 4 || rttr::enumCast(species) >= 8)
+        return nullptr;
+    if(!wildlifePreviews_)
+        wildlifePreviews_ = std::make_unique<WildlifePreviews>();
+    auto& previews = *wildlifePreviews_;
+    const auto& animal = ANIMALCONSTS[species];
+    const unsigned steps = set == 0 ? animal.animation_steps : ANIMAL_MAX_ANIMATION_STEPS;
+    auto& frames = previews.frames[set][species];
+    auto& attempted = previews.attempted[set][species];
+    if(attempted)
+        return frames[frame % steps].get();
+    attempted = true;
+
+    const auto palette = files_.find("pal5");
+    if(palette == files_.end() || !palette->second.resolvedFile)
+        return nullptr;
+    const auto* pal = getPaletteN("pal5");
+    const glArchivItem_Bitmap* sheet = nullptr;
+    if(set == 0)
+    {
+        // Keep the preview map separate from the current game's map archive.
+        if(!previews.triedOriginal)
+        {
+            previews.triedOriginal = true;
+            const auto path = config_.expandPath(s25::folders::data) / "MAP_0_Z.LST";
+            if(bfs::exists(path))
+                load(previews.original, path, pal);
+        }
+        if(previews.original.empty())
+            return nullptr;
+    } else
+    {
+        const auto& id = wildlifeSheet(set, species);
+        if(!archiveLocator_->resolve(id) || !load(id, pal))
+            return nullptr;
+        sheet = getImageN(id, 0);
+        if(!sheet || sheet->getWidth() != wildlifeFrames * wildlifeCell || sheet->getHeight() != 6 * wildlifeCell)
+            return nullptr;
+    }
+    for(unsigned i = 0; i < steps; ++i)
+    {
+        const auto* source =
+          sheet ? sheet : dynamic_cast<const glArchivItem_Bitmap*>(previews.original.get(animal.walking_id + i));
+        if(!source)
+            return nullptr;
+        const unsigned width = sheet ? wildlifeCell : source->getWidth();
+        const unsigned height = sheet ? wildlifeCell : source->getHeight();
+        libsiedler2::PixelBufferBGRA pixels(width, height);
+        auto image = std::make_unique<glArchivItem_Bitmap_Raw>();
+        if(source->print(pixels, nullptr, 0, 0, sheet ? i * wildlifeCell : 0,
+                         sheet ? rttr::enumCast(Direction::East) * wildlifeCell : 0, width, height)
+           || image->create(pixels))
+            return nullptr;
+        image->setNx(width / 2);
+        image->setNy(sheet ? 39 : height / 2);
+        frames[i] = std::move(image);
+    }
+    return frames[frame % steps].get();
+}
+
 /**
  *  Load files required during a game
  *
@@ -722,7 +805,7 @@ NationResourcesSource getNationResourcesSource(const Nation nation, bool isWinte
  *  @return @p true on success
  */
 bool Loader::loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, const std::vector<Nation>& nations,
-                             const std::vector<AddonId>& enabledAddons)
+                             const std::vector<AddonId>& enabledAddons, std::optional<uint32_t> wildlifeMask)
 {
     if(std::any_of(nations.begin(), nations.end(), [](Nation nation) { return !IsSupportedNation(nation); }))
         return false;
@@ -783,16 +866,21 @@ bool Loader::loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, co
     map_gfx = &getArchive(mapId);
     broodWasteland_ = false;
     broodWinter_ = false;
-    broodWildlife_ = false;
+    defaultWildlifeSet_ = 0;
     broodEnvironment_.clear();
     broodObjects_.clear();
     const bool brood = !isWinterGFX && helpers::contains(enabledAddons, AddonId::BROOD_GRAPHICS);
     const bool frost = isWinterGFX && mapId == "map_2_z" && helpers::contains(enabledAddons, AddonId::BROOD_GRAPHICS);
-    if(frost || (brood && (mapId == "map_0_z" || mapId == "map_1_z")))
+    if(!wildlifeMask && (frost || (brood && (mapId == "map_0_z" || mapId == "map_1_z"))))
+        defaultWildlifeSet_ = frost ? 3 : mapId == "map_1_z" ? 2 : 1;
+    wildlifeMask_ = wildlifeMask.value_or(0xFFu << (8 * defaultWildlifeSet_));
+    for(unsigned set = 1; set < 4; ++set)
     {
-        const auto& sheets = frost ? frostWildlifeSheets : mapId == "map_1_z" ? ashWildlifeSheets : wildlifeSheets;
-        for(const auto& id : sheets)
+        for(const auto species : helpers::EnumRange<Species>{})
         {
+            if(!(wildlifeMask_ & wildlife::bit(species, set)))
+                continue;
+            const auto& id = wildlifeSheet(set, species);
             if(!load(id, pal5))
                 return false;
             const auto* sheet = getImageN(id, 0);
@@ -802,7 +890,6 @@ bool Loader::loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, co
                 return false;
             }
         }
-        broodWildlife_ = true;
     }
     if(brood && mapId == "map_0_z")
     {
@@ -937,6 +1024,9 @@ void Loader::fillCaches()
     broodBakeryShell.reset();
     stp = std::make_unique<glTexturePacker>();
 
+    // Keep extra wildlife out of the much larger global texture packing search.
+    wildlifePacker_.reset();
+
     // Animals
     for(const auto species : helpers::EnumRange<Species>{})
     {
@@ -944,12 +1034,25 @@ void Loader::fillCaches()
         for(auto& direction : sprites)
             for(auto& frame : direction)
                 frame.reset();
-        if(usesBroodWildlife())
+        // A custom selection keeps the original sprites for legacy/scripted animals.
+        // On default maps the single active set still uses the original cache.
+        for(unsigned set = 1; set < 4; ++set)
         {
-            const auto& sheets = usesBroodWinter() ? frostWildlifeSheets : usesBroodWasteland() ? ashWildlifeSheets : wildlifeSheets;
-            cacheWildlife(*getImageN(sheets[species], 0), sprites, *stp);
-            continue;
+            auto& extra = extraWildlife_[set][species];
+            extra.reset();
+            if(!(wildlifeMask_ & wildlife::bit(species, set)))
+                continue;
+            if(set != defaultWildlifeSet_)
+            {
+                if(!wildlifePacker_)
+                    wildlifePacker_ = std::make_unique<glTexturePacker>();
+                extra = std::make_unique<AnimalAnimationSprites>();
+            }
+            cacheWildlife(*getImageN(wildlifeSheet(set, species), 0), extra ? *extra : sprites,
+                          extra ? *wildlifePacker_ : *stp);
         }
+        if(usesBroodWildlife())
+            continue;
 
         for(const auto dir : helpers::EnumRange<Direction>{})
         {
@@ -1451,8 +1554,13 @@ void Loader::fillCaches()
     {
         // generate mega texture
         stp->pack();
+        if(wildlifePacker_)
+            wildlifePacker_->pack();
     } else
+    {
         stp.reset();
+        wildlifePacker_.reset();
+    }
 }
 
 /**
