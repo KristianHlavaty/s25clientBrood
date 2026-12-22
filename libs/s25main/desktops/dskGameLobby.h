@@ -38,7 +38,9 @@ private:
     /// Aktualisiert eine Spielerreihe (löscht Controls und legt neue an)
     void updatePlayerRow(unsigned row);
     bool canChangePortrait(unsigned row) const;
+    bool canChangeColor(unsigned row) const;
     std::optional<unsigned> portraitRow_;
+    std::optional<unsigned> colorRow_;
 
     /// Füllt die Felder einer Reihe aus
     void changeTeam(unsigned player, Team);

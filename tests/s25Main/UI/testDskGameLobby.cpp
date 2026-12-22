@@ -9,6 +9,7 @@
 #include "WindowManager.h"
 #include "controls/ctrlBaseText.h"
 #include "controls/ctrlButton.h"
+#include "controls/ctrlColorButton.h"
 #include "controls/ctrlGroup.h"
 #include "controls/ctrlImageButton.h"
 #include "controls/ctrlOptionGroup.h"
@@ -16,6 +17,7 @@
 #include "desktops/dskLobby.h"
 #include "driver/KeyEvent.h"
 #include "driver/MouseCoords.h"
+#include "ingameWindows/iwPlayerColor.h"
 #include "ingameWindows/iwPortrait.h"
 #include "uiHelper/uiHelpers.hpp"
 #include "gameData/PortraitConsts.h"
@@ -187,6 +189,129 @@ BOOST_FIXTURE_TEST_CASE(LobbyPortraitPreservesReadyOnCancelAndRowChange, uiHelpe
     WINDOWMANAGER.draw();
     BOOST_TEST(local.isReady);
     BOOST_TEST(local.portraitIndex == 3u);
+}
+
+BOOST_FIXTURE_TEST_CASE(PlayerColorGridSelection, uiHelper::Fixture)
+{
+    GameLobby lobby(false, true, 2);
+    auto& local = lobby.getPlayer(0);
+    local.ps = PlayerState::Occupied;
+    local.color = PLAYER_COLORS[1];
+    // An unused slot must not reserve its old color.
+    lobby.getPlayer(1).ps = PlayerState::Free;
+    lobby.getPlayer(1).color = PLAYER_COLORS[0];
+
+    for(unsigned choice = 0; choice < PLAYER_COLORS.size(); ++choice)
+    {
+        std::vector<unsigned> selected;
+        auto& picker = WINDOWMANAGER.show(
+          std::make_unique<iwPlayerColor>(lobby, 0, [&](unsigned color) { selected.push_back(color); }));
+        WINDOWMANAGER.draw();
+        BOOST_TEST(picker.isModal());
+        BOOST_TEST(picker.getCtrls<ctrlColorButton>().size() == PLAYER_COLORS.size());
+        const auto* button = picker.getCtrl<ctrlColorButton>(choice);
+        BOOST_REQUIRE(button);
+        BOOST_TEST(button->getEnabled());
+        BOOST_TEST(button->getCheck() == (choice == 1u));
+        MouseCoords click(button->getDrawPos() + button->getSize() / 2);
+        WINDOWMANAGER.msgMouseMove(click);
+        click.ldown = true;
+        WINDOWMANAGER.msgLeftDown(click);
+        click.ldown = false;
+        WINDOWMANAGER.msgLeftUp(click);
+        BOOST_REQUIRE(picker.shouldBeClosed());
+        // Ignore repeated input before deferred destruction.
+        static_cast<Window&>(picker).msgButtonClick(0);
+        if(choice == 1u)
+            BOOST_TEST(selected.empty());
+        else
+        {
+            BOOST_REQUIRE_EQUAL(selected.size(), 1u);
+            BOOST_TEST(selected.front() == PLAYER_COLORS[choice]);
+        }
+        WINDOWMANAGER.draw();
+        BOOST_TEST(!WINDOWMANAGER.getTopMostWindow());
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(LobbyColorAvailabilityAndCancel, uiHelper::Fixture)
+{
+    auto lobby = std::make_shared<GameLobby>(false, false, 3);
+    auto& host = lobby->getPlayer(0);
+    host.ps = PlayerState::Occupied;
+    host.isHost = true;
+    host.color = PLAYER_COLORS[0];
+    auto& local = lobby->getPlayer(1);
+    local.ps = PlayerState::Occupied;
+    local.color = PLAYER_COLORS[1];
+    auto& ai = lobby->getPlayer(2);
+    ai.ps = PlayerState::AI;
+    ai.color = PLAYER_COLORS[2];
+    auto* desktop = WINDOWMANAGER.switchTo(std::make_unique<dskGameLobby>(ServerType::Direct, lobby, 1, nullptr));
+    WINDOWMANAGER.draw();
+    local.isReady = true;
+
+    // The fixture has no map file, so a map-load dialog may be underneath the picker.
+    const auto* previous = WINDOWMANAGER.getTopMostWindow();
+
+    // A non-host can edit only their own row.
+    std::vector<ctrlColorButton*> buttons;
+    for(auto* group : desktop->getCtrls<ctrlGroup>())
+    {
+        const auto colors = group->getCtrls<ctrlColorButton>();
+        buttons.insert(buttons.end(), colors.begin(), colors.end());
+    }
+    BOOST_REQUIRE_EQUAL(buttons.size(), 1u);
+    auto* button = buttons.front();
+    BOOST_TEST(button->getColor() == local.color);
+    button->getParent()->msgButtonClick(button->getID());
+    WINDOWMANAGER.draw();
+    auto* picker = dynamic_cast<iwPlayerColor*>(WINDOWMANAGER.getTopMostWindow());
+    BOOST_REQUIRE(picker);
+    BOOST_TEST(!picker->getCtrl<ctrlColorButton>(0)->getEnabled());
+    BOOST_TEST(!picker->getCtrl<ctrlColorButton>(2)->getEnabled());
+    BOOST_TEST(picker->getCtrl<ctrlColorButton>(3)->getEnabled());
+
+    auto* disabled = picker->getCtrl<ctrlColorButton>(0);
+    MouseCoords click(disabled->getDrawPos() + disabled->getSize() / 2);
+    WINDOWMANAGER.msgMouseMove(click);
+    click.ldown = true;
+    WINDOWMANAGER.msgLeftDown(click);
+    click.ldown = false;
+    WINDOWMANAGER.msgLeftUp(click);
+    BOOST_REQUIRE(!picker->shouldBeClosed());
+    BOOST_TEST(local.isReady);
+    BOOST_TEST(local.color == PLAYER_COLORS[1]);
+
+    // A network update can claim a previously free color before the next draw.
+    ai.color = PLAYER_COLORS[3];
+    static_cast<Window&>(*picker).msgButtonClick(3);
+    BOOST_REQUIRE(!picker->shouldBeClosed());
+    WINDOWMANAGER.draw();
+    BOOST_TEST(!picker->getCtrl<ctrlColorButton>(3)->getEnabled());
+    BOOST_TEST(picker->getCtrl<ctrlColorButton>(2)->getEnabled());
+    ai.ps = PlayerState::Free;
+    WINDOWMANAGER.draw();
+    BOOST_TEST(picker->getCtrl<ctrlColorButton>(3)->getEnabled());
+
+    WINDOWMANAGER.msgKeyDown(KeyEvent(KeyType::Escape));
+    WINDOWMANAGER.draw();
+    BOOST_TEST(WINDOWMANAGER.getTopMostWindow() == previous);
+    BOOST_TEST(local.isReady);
+    BOOST_TEST(local.color == PLAYER_COLORS[1]);
+
+    button->getParent()->msgButtonClick(button->getID());
+    picker = dynamic_cast<iwPlayerColor*>(WINDOWMANAGER.getTopMostWindow());
+    BOOST_REQUIRE(picker);
+    auto* client = dynamic_cast<ClientInterface*>(desktop);
+    BOOST_REQUIRE(client);
+    client->CI_PlayerDataChanged(1);
+    BOOST_REQUIRE(picker->shouldBeClosed());
+    static_cast<Window&>(*picker).msgButtonClick(4);
+    WINDOWMANAGER.draw();
+    BOOST_TEST(WINDOWMANAGER.getTopMostWindow() == previous);
+    BOOST_TEST(local.isReady);
+    BOOST_TEST(local.color == PLAYER_COLORS[1]);
 }
 
 BOOST_AUTO_TEST_CASE(CheckServerVersionValidity)

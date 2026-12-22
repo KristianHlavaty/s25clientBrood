@@ -1,10 +1,12 @@
-# Brood Swarm v34
+# Brood Swarm v35
+
+Click a player color in the match lobby to see all 11 colors. An X marks each taken color. The pressed button shows the current color. Hover for names and availability.
 
 Click a portrait in the match lobby or Options to see all 16 faces. Hover to see a name, click to select, or press Escape to cancel. The green button marks the current portrait.
 
 This branch contains the standalone Brood client ported to upstream ae98f3f488e688a8d0826e9306087fd374a3c23e. It includes the five original nations and Brood Swarm. Brood uses Roman gameplay with its own graphics, animations, portraits and building entrances.
 
-On a Greenland, Wasteland or Winter map, the host can enable **Brood environment graphics** under Addons → Change Settings, then select Use and Apply. This optional setting starts off and applies to all nations without changing game rules. Use v34 on all multiplayer computers.
+On a Greenland, Wasteland or Winter map, the host can enable **Brood environment graphics** under Addons → Change Settings, then select Use and Apply. This optional setting starts off and applies to all nations without changing game rules. Use v35 on all multiplayer computers.
 
 Clone with submodules and follow the platform build instructions in the repository README.
 

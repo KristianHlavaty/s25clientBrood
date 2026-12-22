@@ -58,5 +58,6 @@ enum GUI_ID : unsigned
     CGI_VICTORY,
     CGI_BUILDING, /// Building windows use this as the base ID and add a unique number for each building
     CGI_PORTRAIT = CGI_BUILDING + MAX_MAP_SIZE * MAX_MAP_SIZE,
+    CGI_PLAYER_COLOR,
     CGI_NEXT
 };

@@ -34,6 +34,7 @@
 #include "helpers/format.hpp"
 #include "ingameWindows/iwAddons.h"
 #include "ingameWindows/iwMsgbox.h"
+#include "ingameWindows/iwPlayerColor.h"
 #include "ingameWindows/iwPortrait.h"
 #include "lua/LuaInterfaceSettings.h"
 #include "network/GameClient.h"
@@ -50,7 +51,6 @@
 #include <array>
 #include <memory>
 #include <mygettext/mygettext.h>
-#include <set>
 
 namespace {
 enum CtrlIds
@@ -413,6 +413,17 @@ bool dskGameLobby::canChangePortrait(unsigned row) const
     return !lua || lua->isChangeAllowed(own ? "ownPortrait" : "aiPortrait", true);
 }
 
+bool dskGameLobby::canChangeColor(unsigned row) const
+{
+    const auto& player = gameLobby_->getPlayer(row);
+    if(gameLobby_->isSavegame() || !player.isUsed())
+        return false;
+    const bool own = row == localPlayerId_;
+    if(!own && !(gameLobby_->isHost() && player.ps == PlayerState::AI))
+        return false;
+    return !lua || lua->isChangeAllowed(own ? "ownColor" : "aiColor", true);
+}
+
 void dskGameLobby::updatePlayerRow(const unsigned row)
 {
     // A row rebuild can replace the player while the picker is open.
@@ -420,6 +431,11 @@ void dskGameLobby::updatePlayerRow(const unsigned row)
     {
         WINDOWMANAGER.close(CGI_PORTRAIT);
         portraitRow_.reset();
+    }
+    if(colorRow_ == row)
+    {
+        WINDOWMANAGER.close(CGI_PLAYER_COLOR);
+        colorRow_.reset();
     }
     const JoinPlayerInfo& player = gameLobby_->getPlayer(row);
 
@@ -470,19 +486,16 @@ void dskGameLobby::updatePlayerRow(const unsigned row)
         const bool allowPlayerChange = ((gameLobby_->isHost() && player.ps == PlayerState::AI) || localPlayerId_ == row)
                                        && !gameLobby_->isSavegame();
         bool allowNationChange = allowPlayerChange;
-        bool allowColorChange = allowPlayerChange;
         bool allowTeamChange = allowPlayerChange;
         if(lua)
         {
             if(localPlayerId_ == row)
             {
                 allowNationChange &= lua->isChangeAllowed("ownNation", true);
-                allowColorChange &= lua->isChangeAllowed("ownColor", true);
                 allowTeamChange &= lua->isChangeAllowed("ownTeam", true);
             } else
             {
                 allowNationChange &= lua->isChangeAllowed("aiNation", true);
-                allowColorChange &= lua->isChangeAllowed("aiColor", true);
                 allowTeamChange &= lua->isChangeAllowed("aiTeam", true);
             }
         }
@@ -502,7 +515,7 @@ void dskGameLobby::updatePlayerRow(const unsigned row)
             group->addImageDeepening(ID_btPortrait, DrawPoint(315, cy), Extent(34, 22), tc,
                                      LOADER.getImageN(portrait.resourceId, portrait.resourceIndex));
 
-        if(allowColorChange)
+        if(canChangeColor(row))
             group->addColorButton(ID_btColor, DrawPoint(354, cy), Extent(30, 22), tc, 0);
         else
             group->addColorDeepening(ID_btColor, DrawPoint(354, cy), Extent(30, 22), tc, 0);
@@ -616,39 +629,19 @@ void dskGameLobby::msgGroupButtonClick(const unsigned group_id, const unsigned c
 
         case ID_btColor:
         {
-            setPlayerReady(playerId, false);
-
-            if(playerId == localPlayerId_ || gameLobby_->isHost())
-            {
-                // Get colors used by other players
-                std::set<unsigned> takenColors;
-                for(unsigned p = 0; p < gameLobby_->getNumPlayers(); ++p)
-                {
-                    // Skip self
-                    if(p == playerId)
-                        continue;
-
-                    const JoinPlayerInfo& otherPlayer = gameLobby_->getPlayer(p);
-                    if(otherPlayer.isUsed())
-                        takenColors.insert(otherPlayer.color);
-                }
-
-                // Look for a unique color
-                JoinPlayerInfo& player = gameLobby_->getPlayer(playerId);
-                int newColorIdx = JoinPlayerInfo::getColorIdx(player.color);
-                do
-                {
-                    player.color = PLAYER_COLORS[(++newColorIdx) % PLAYER_COLORS.size()];
-                } while(helpers::contains(takenColors, player.color));
-
+            colorRow_ = playerId;
+            WINDOWMANAGER.show(std::make_unique<iwPlayerColor>(*gameLobby_, playerId, [this, playerId](unsigned color) {
+                auto& target = gameLobby_->getPlayer(playerId);
+                if(!canChangeColor(playerId) || target.color == color)
+                    return;
+                setPlayerReady(playerId, false);
+                target.color = color;
                 if(gameLobby_->isHost())
-                    lobbyController->setColor(playerId, player.color);
+                    lobbyController->setColor(playerId, color);
                 else
-                    GAMECLIENT.commandSetColor(player.color);
-                changeColor(playerId, player.color);
-            }
-
-            // Start-Farbe der Minimap Ă¤ndern
+                    GAMECLIENT.commandSetColor(color);
+                changeColor(playerId, color);
+            }));
         }
         break;
 

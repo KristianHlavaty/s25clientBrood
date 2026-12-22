@@ -1,3 +1,10 @@
+# Brood v35 Player Color Picker
+
+- Click a player color in the match lobby to choose from all 11 colors. The current color stays pressed. Taken colors remain at full brightness with a pixel-art X.
+- Hover to see color names and availability. The picker updates as other players change colors. Hosts can choose colors for editable AI slots.
+- Escape, right-clicking inside the picker and reselecting your color preserve ready status.
+- Use v35 on all multiplayer computers.
+
 # Brood v34 Portrait Picker
 
 - Click a portrait in the match lobby or Options to choose from all 16 faces. Hover to see names. The current face is highlighted in green.
