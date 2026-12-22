@@ -26,6 +26,7 @@
 #include "ingameWindows/iwAddons.h"
 #include "ingameWindows/iwMsgbox.h"
 #include "ingameWindows/iwMusicPlayer.h"
+#include "ingameWindows/iwPortrait.h"
 #include "ingameWindows/iwTextfile.h"
 #include "languages.h"
 #include "ogl/FontStyle.h"
@@ -734,8 +735,10 @@ void dskOptions::msgGroupButtonClick(const unsigned /*group_id*/, const unsigned
     {
         default: break;
         case ID_btCommonPortrait:
-            SETTINGS.lobby.portraitIndex = (SETTINGS.lobby.portraitIndex + 1) % Portraits.size();
-            updatePortraitControls();
+            WINDOWMANAGER.show(std::make_unique<iwPortrait>(SETTINGS.lobby.portraitIndex, [this](unsigned index) {
+                SETTINGS.lobby.portraitIndex = index;
+                updatePortraitControls();
+            }));
             break;
         case ID_btMusicPlayer: WINDOWMANAGER.toggleWindow(std::make_unique<iwMusicPlayer>()); break;
         case ID_btKeyboardLayout:

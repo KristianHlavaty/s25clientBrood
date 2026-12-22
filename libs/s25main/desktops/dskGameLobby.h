@@ -9,6 +9,7 @@
 #include "gameTypes/ServerType.h"
 #include "liblobby/LobbyInterface.h"
 #include <memory>
+#include <optional>
 
 class ctrlChat;
 class GameLobby;
@@ -36,6 +37,8 @@ private:
     void updateGGS();
     /// Aktualisiert eine Spielerreihe (löscht Controls und legt neue an)
     void updatePlayerRow(unsigned row);
+    bool canChangePortrait(unsigned row) const;
+    std::optional<unsigned> portraitRow_;
 
     /// Füllt die Felder einer Reihe aus
     void changeTeam(unsigned player, Team);

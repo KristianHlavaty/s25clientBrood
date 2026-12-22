@@ -1,3 +1,10 @@
+# Brood v34 Portrait Picker
+
+- Click a portrait in the match lobby or Options to choose from all 16 faces. Hover to see names. The current face is highlighted in green.
+- Press Escape or right-click inside the picker to cancel. Opening, cancelling and reselecting the current face preserve ready status.
+- Hosts can choose portraits for editable AI slots. Scenario and saved-game restrictions still apply.
+- Use v34 on all multiplayer computers.
+
 # Brood v33 Greenland Wildlife
 
 - Refresh all eight Greenland animals with softer outlines, clearer silhouettes and more consistent colours as they turn. Each animal has eight movement frames and four collapse frames in six directions.

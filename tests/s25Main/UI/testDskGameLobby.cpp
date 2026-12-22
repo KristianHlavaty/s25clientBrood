@@ -7,11 +7,18 @@
 #include "JoinPlayerInfo.h"
 #include "RTTR_Version.h"
 #include "WindowManager.h"
+#include "controls/ctrlBaseText.h"
 #include "controls/ctrlButton.h"
+#include "controls/ctrlGroup.h"
+#include "controls/ctrlImageButton.h"
 #include "controls/ctrlOptionGroup.h"
 #include "desktops/dskGameLobby.h"
 #include "desktops/dskLobby.h"
+#include "driver/KeyEvent.h"
+#include "driver/MouseCoords.h"
+#include "ingameWindows/iwPortrait.h"
 #include "uiHelper/uiHelpers.hpp"
+#include "gameData/PortraitConsts.h"
 #include "liblobby/LobbyServerInfo.h"
 #include <rttr/test/LogAccessor.hpp>
 #include <turtle/mock.hpp>
@@ -75,6 +82,111 @@ BOOST_FIXTURE_TEST_CASE(LobbyChat, uiHelper::Fixture)
     }
     // Free desktop etc to trigger mock verification
     WINDOWMANAGER.cleanUp();
+}
+
+BOOST_FIXTURE_TEST_CASE(PortraitGridSelection, uiHelper::Fixture)
+{
+    for(unsigned choice = 0; choice < Portraits.size(); ++choice)
+    {
+        const unsigned current = 1;
+        std::vector<unsigned> selected;
+        auto& picker = WINDOWMANAGER.show(
+          std::make_unique<iwPortrait>(current, [&](unsigned id) { selected.push_back(id); }));
+        WINDOWMANAGER.draw();
+        BOOST_TEST(picker.isModal());
+        BOOST_TEST(picker.getCtrls<ctrlImageButton>().size() == Portraits.size());
+        for(unsigned id = 0; id < Portraits.size(); ++id)
+        {
+            auto* button = picker.getCtrl<ctrlImageButton>(id);
+            BOOST_REQUIRE(button);
+            BOOST_TEST(button->getCheck() == (id == current));
+        }
+        const auto* button = picker.getCtrl<ctrlImageButton>(choice);
+        MouseCoords click(button->getDrawPos() + button->getSize() / 2);
+        WINDOWMANAGER.msgMouseMove(click);
+        const auto* label = picker.getCtrl<ctrlBaseText>(Portraits.size());
+        BOOST_REQUIRE(label);
+        BOOST_TEST(label->getText() == _(Portraits[choice].name));
+        WINDOWMANAGER.msgMouseMove(MouseCoords(DrawPoint(0, 0)));
+        BOOST_TEST(label->getText() == _(Portraits[current].name));
+        click.ldown = true;
+        WINDOWMANAGER.msgLeftDown(click);
+        click.ldown = false;
+        WINDOWMANAGER.msgLeftUp(click);
+        BOOST_REQUIRE(picker.shouldBeClosed());
+        // A second event before the next draw must not dispatch another selection.
+        static_cast<Window&>(picker).msgButtonClick(0);
+        if(choice == current)
+            BOOST_TEST(selected.empty());
+        else
+        {
+            BOOST_REQUIRE_EQUAL(selected.size(), 1u);
+            BOOST_TEST(selected.front() == choice);
+        }
+        WINDOWMANAGER.draw();
+        BOOST_TEST(!WINDOWMANAGER.getTopMostWindow());
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(PortraitGridCancelReleasesCallback, uiHelper::Fixture)
+{
+    for(unsigned i = 0; i < 32; ++i)
+    {
+        auto token = std::make_shared<int>(0);
+        std::weak_ptr<int> lifetime = token;
+        WINDOWMANAGER.show(std::make_unique<iwPortrait>(0, [token](unsigned) { ++*token; }));
+        WINDOWMANAGER.msgKeyDown(KeyEvent(KeyType::Escape));
+        WINDOWMANAGER.draw();
+        BOOST_TEST(!WINDOWMANAGER.getTopMostWindow());
+        BOOST_TEST(*token == 0);
+        token.reset();
+        BOOST_TEST(lifetime.expired());
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(LobbyPortraitPreservesReadyOnCancelAndRowChange, uiHelper::Fixture)
+{
+    auto lobby = std::make_shared<GameLobby>(false, false, 2);
+    auto& local = lobby->getPlayer(1);
+    local.ps = PlayerState::Occupied;
+    local.portraitIndex = 3;
+    lobby->getPlayer(0).ps = PlayerState::Occupied;
+    lobby->getPlayer(0).isHost = true;
+    auto* desktop = WINDOWMANAGER.switchTo(std::make_unique<dskGameLobby>(ServerType::Direct, lobby, 1, nullptr));
+    WINDOWMANAGER.draw();
+    // Lobby initialization clears ready when applying the initial game settings.
+    local.isReady = true;
+    // Only the local row may have an editable portrait. No map file is needed in this fixture.
+    std::vector<ctrlImageButton*> portraits;
+    for(auto* group : desktop->getCtrls<ctrlGroup>())
+    {
+        const auto buttons = group->getCtrls<ctrlImageButton>();
+        portraits.insert(portraits.end(), buttons.begin(), buttons.end());
+    }
+    BOOST_REQUIRE_EQUAL(portraits.size(), 1u);
+    auto openPicker = [&]() {
+        auto* button = portraits.front();
+        button->getParent()->msgButtonClick(button->getID());
+        auto* picker = dynamic_cast<iwPortrait*>(WINDOWMANAGER.getTopMostWindow());
+        BOOST_REQUIRE(picker);
+        BOOST_TEST(local.isReady);
+        BOOST_TEST(local.portraitIndex == 3u);
+        return picker;
+    };
+    openPicker();
+    WINDOWMANAGER.msgKeyDown(KeyEvent(KeyType::Escape));
+    WINDOWMANAGER.draw();
+    static_cast<Window&>(*openPicker()).msgButtonClick(local.portraitIndex);
+    WINDOWMANAGER.draw();
+    auto* picker = openPicker();
+    auto* client = dynamic_cast<ClientInterface*>(desktop);
+    BOOST_REQUIRE(client);
+    client->CI_PlayerDataChanged(1);
+    BOOST_TEST(picker->shouldBeClosed());
+    static_cast<Window&>(*picker).msgButtonClick(5);
+    WINDOWMANAGER.draw();
+    BOOST_TEST(local.isReady);
+    BOOST_TEST(local.portraitIndex == 3u);
 }
 
 BOOST_AUTO_TEST_CASE(CheckServerVersionValidity)

@@ -34,6 +34,7 @@
 #include "helpers/format.hpp"
 #include "ingameWindows/iwAddons.h"
 #include "ingameWindows/iwMsgbox.h"
+#include "ingameWindows/iwPortrait.h"
 #include "lua/LuaInterfaceSettings.h"
 #include "network/GameClient.h"
 #include "ogl/FontStyle.h"
@@ -401,8 +402,25 @@ void dskGameLobby::setActive(bool activate /*= true*/)
     }
 }
 
+bool dskGameLobby::canChangePortrait(unsigned row) const
+{
+    const auto& player = gameLobby_->getPlayer(row);
+    if(gameLobby_->isSavegame() || !player.isUsed())
+        return false;
+    const bool own = row == localPlayerId_;
+    if(!own && !(gameLobby_->isHost() && player.ps == PlayerState::AI))
+        return false;
+    return !lua || lua->isChangeAllowed(own ? "ownPortrait" : "aiPortrait", true);
+}
+
 void dskGameLobby::updatePlayerRow(const unsigned row)
 {
+    // A row rebuild can replace the player while the picker is open.
+    if(portraitRow_ == row)
+    {
+        WINDOWMANAGER.close(CGI_PORTRAIT);
+        portraitRow_.reset();
+    }
     const JoinPlayerInfo& player = gameLobby_->getPlayer(row);
 
     unsigned cy = 80 + row * 30;
@@ -454,7 +472,6 @@ void dskGameLobby::updatePlayerRow(const unsigned row)
         bool allowNationChange = allowPlayerChange;
         bool allowColorChange = allowPlayerChange;
         bool allowTeamChange = allowPlayerChange;
-        bool allowPortraitChange = allowPlayerChange;
         if(lua)
         {
             if(localPlayerId_ == row)
@@ -462,13 +479,11 @@ void dskGameLobby::updatePlayerRow(const unsigned row)
                 allowNationChange &= lua->isChangeAllowed("ownNation", true);
                 allowColorChange &= lua->isChangeAllowed("ownColor", true);
                 allowTeamChange &= lua->isChangeAllowed("ownTeam", true);
-                allowPortraitChange &= lua->isChangeAllowed("ownPortrait", true);
             } else
             {
                 allowNationChange &= lua->isChangeAllowed("aiNation", true);
                 allowColorChange &= lua->isChangeAllowed("aiColor", true);
                 allowTeamChange &= lua->isChangeAllowed("aiTeam", true);
-                allowPortraitChange &= lua->isChangeAllowed("aiPortrait", true);
             }
         }
 
@@ -480,7 +495,7 @@ void dskGameLobby::updatePlayerRow(const unsigned row)
                                     _(NationNames[NATION_ORDER[0]]), NormalFont, COLOR_YELLOW);
 
         const auto& portrait = Portraits[player.portraitIndex];
-        if(allowPortraitChange)
+        if(canChangePortrait(row))
             group->addImageButton(ID_btPortrait, DrawPoint(315, cy), Extent(34, 22), tc,
                                   LOADER.getImageN(portrait.resourceId, portrait.resourceIndex), _(portrait.name));
         else
@@ -582,18 +597,20 @@ void dskGameLobby::msgGroupButtonClick(const unsigned group_id, const unsigned c
 
         case ID_btPortrait:
         {
-            setPlayerReady(playerId, false);
-
-            if(playerId == localPlayerId_ || gameLobby_->isHost())
-            {
-                JoinPlayerInfo& player = gameLobby_->getPlayer(playerId);
-                player.portraitIndex = (player.portraitIndex + 1) % Portraits.size();
+            portraitRow_ = playerId;
+            const auto& player = gameLobby_->getPlayer(playerId);
+            WINDOWMANAGER.show(std::make_unique<iwPortrait>(player.portraitIndex, [this, playerId](unsigned index) {
+                auto& target = gameLobby_->getPlayer(playerId);
+                if(!canChangePortrait(playerId) || target.portraitIndex == index)
+                    return;
+                setPlayerReady(playerId, false);
+                target.portraitIndex = index;
                 if(gameLobby_->isHost())
-                    lobbyController->setPortrait(playerId, player.portraitIndex);
+                    lobbyController->setPortrait(playerId, index);
                 else
-                    GAMECLIENT.commandSetPortrait(player.portraitIndex);
-                changePortrait(playerId, player.portraitIndex);
-            }
+                    GAMECLIENT.commandSetPortrait(index);
+                changePortrait(playerId, index);
+            }));
         }
         break;
 
