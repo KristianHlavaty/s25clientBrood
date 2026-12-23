@@ -655,20 +655,43 @@ function objectSprite(id) {
     for (let j = 0; j < 12; j++)
       stone(range(-9, 9) * span, range(-3, 1), range(1.6, 4), range(2, 6));
   } else if (id >= 532 && id <= 541) {
-    let stage = (id - 532) % 5;
-    for (let j = 0; j < 5; j++)
-      for (let k = 0; k < 8; k++) {
-        let x = k * 4 - 15 + j * 1.5,
-          y = 6 - j * 3;
-        oval(x, y, 3, 1, wood[1]);
-        for (let l = 0; l < 3; l++) {
-          let h = range(1, 3) + (stage === 4 ? 0 : stage * 3),
-            u = x + range(-2, 3);
-          reed(x, y, u, y + h, ochre, 0.8);
-          if (stage === 3)
-            oval(u, y + h, 1, 2, id < 537 ? ochre[4] : red[3], 0.3);
-        }
+    const stage = (id - 532) % 5;
+    // Match Winter's projected circle. Fixed roots and bends keep growth fades aligned.
+    seed = id < 537 ? 161 : 234;
+    const roots = Array.from({ length: 138 }, (_, k) => {
+      const radius = Math.sqrt((k + 0.5) / 138);
+      const angle = k * 2.39996323;
+      return [
+        20 * radius * Math.cos(angle) + range(-0.44, 0.44),
+        9 * radius * Math.sin(angle) + range(-0.41, 0.41),
+      ];
+    }).sort((a, b) => b[1] - a[1]);
+    const heads = id < 537
+      ? pal("63361e 96532c bf7633 e2a247 f3c76e ffe6ac")
+      : pal("592427 8c3626 ad4625 d2632b ef9247 ffc576");
+    for (const [index, [x, y]] of roots.entries()) {
+      oval(x, y, 1.76, 1.02, wood[1]);
+      if (stage === 4) {
+        oval(x, y + 0.5, 1.1, 0.45, ochre[3], 0.5);
+        continue;
       }
+      const u = x + range(-1.6, 1.6);
+      const tip = y + range(1.7, 4.2) + stage * 2.55;
+      reed(x, y, u, tip, ochre, 0.9);
+      // Keep the same ears on the same stems without advancing the reed RNG.
+      if (stage < 2) continue;
+      const sample = (salt) =>
+        (Math.imul((index + 1) * 131 + salt, 2654435761) >>> 0) / 4294967296;
+      if (sample(2) < 0.18) continue;
+      const tilt = (u - x) * 0.35;
+      const shade = sample(7) > 0.68 ? 1 : 0;
+      const ripe = stage === 3;
+      const w = ripe ? 0.96 : 0.69, h = ripe ? 2.24 : 1.15;
+      const p = ripe ? heads : ochre;
+      oval(u, tip, w, h, p[1 + shade], tilt);
+      oval(u - 0.14, tip + 0.32, w * 0.82, h * 0.83, p[(ripe ? 3 : 2) + shade], tilt);
+      oval(u - 0.35, tip + (ripe ? 0.64 : 0.4), w * 0.4, h * 0.52, p[(ripe ? 4 : 3) + shade], tilt);
+    }
   } else {
     const p = [wine, ochre, ash, mauve, wood][id % 5],
       size = id < 510 ? 6 : id < 516 ? 16 : range(7, 14);
