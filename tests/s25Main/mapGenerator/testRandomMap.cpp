@@ -174,4 +174,40 @@ BOOST_AUTO_TEST_CASE(GenerateRandomMap_returns_valid_mapfile_with_max_players)
     }
 }
 
+BOOST_AUTO_TEST_CASE(Richness_changes_only_ore_quantities)
+{
+    WorldDescription desc;
+    loadGameData(desc);
+    MapSettings settings;
+    RandomUtility baseline(43137833);
+    const auto original = generateRandomMap(baseline, desc, settings);
+    for(const auto mode : {OreRichness::Low, OreRichness::Rich, OreRichness::Full})
+    {
+        settings.oreRichness = mode;
+        RandomUtility rnd(43137833);
+        const auto generated = generateRandomMap(rnd, desc, settings);
+        BOOST_CHECK(original.hqPositions == generated.hqPositions);
+        BOOST_CHECK(std::equal(original.animals.begin(), original.animals.end(), generated.animals.begin()));
+        unsigned nodes = 0;
+        for(unsigned i = 0; i < unsigned(settings.size.x) * settings.size.y; ++i)
+        {
+            const unsigned before = original.resources[i], after = generated.resources[i];
+            if(before >= 0x40 && before < 0x60)
+            {
+                ++nodes;
+                BOOST_REQUIRE((before & ~7u) == (after & ~7u));
+                const auto amount = after & 7;
+                if(mode == OreRichness::Low)
+                    BOOST_CHECK(amount >= 1 && amount <= 3);
+                else if(mode == OreRichness::Rich)
+                    BOOST_CHECK(amount >= 5 && amount <= 7);
+                else
+                    BOOST_TEST(amount == 7u);
+            } else if(before != after)
+                BOOST_FAIL("Non-ore resource changed");
+        }
+        BOOST_TEST(nodes > 0u);
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()

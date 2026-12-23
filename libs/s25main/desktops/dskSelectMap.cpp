@@ -290,7 +290,8 @@ void dskSelectMap::msgButtonClick(const unsigned ctrl_id)
         break;
         case 7: // random map generator settings
         {
-            WINDOWMANAGER.toggleWindow(std::make_unique<iwMapGenerator>(rndMapSettings));
+            WINDOWMANAGER.toggleWindow(std::make_unique<iwMapGenerator>(
+              rndMapSettings, [this](const bfs::path& path) { onMapCreated(path); }));
         }
         break;
     }
@@ -320,9 +321,9 @@ void dskSelectMap::createRandomMap()
 
 void dskSelectMap::onMapCreated(const boost::filesystem::path& mapPath)
 {
-    // select the "played maps" entry
+    // Named V2 maps are saved under Own maps. Classic Random.swd stays under Played.
     auto* optionGroup = getCtrl<ctrlOptionGroup>(10);
-    optionGroup->setSelection(8, true);
+    optionGroup->setSelection(mapPath.parent_path() == RTTRCONFIG.expandPath(s25::folders::mapsOwn) ? 2 : 8, true);
 
     // search for the random map entry and select it in the table
     auto* table = getCtrl<ctrlTable>(1);

@@ -31,4 +31,10 @@ void restructure(Map& map, const std::function<bool(const MapPoint&)>& predicate
  */
 void resetSeaLevel(Map& map, RandomUtility& rnd, unsigned seaLevel);
 
+/// Replace impassable summits and add level, buildable sites for expansion across wide ridges.
+void createMountainPasses(Map& map);
+
+/// Open ground suitable for the first crop, with all generated HQs present.
+std::vector<MapPoint> getArableLand(const Map& map);
+
 } // namespace rttr::mapGenerator

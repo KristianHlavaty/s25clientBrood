@@ -27,8 +27,12 @@ void ctrlPreviewMinimap::drawImpl()
     draw3DBorder(getBoundaryRect(), TextureColor::Grey, true);
 
     // Map ansich zeichnen
-    drawMap(minimap);
+    drawTerrain();
+    drawMarkers();
+}
 
+void ctrlPreviewMinimap::drawMarkers()
+{
     const Extent playerPxlSize(4, 4);
     const DrawPoint basePos = getDrawPos();
     // Startpositionen zeichnen

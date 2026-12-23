@@ -21,6 +21,12 @@ class PreviewMinimap : public Minimap
 public:
     explicit PreviewMinimap(const libsiedler2::ArchivItem_Map* s2map);
 
+    void drawRegion(const Rect& destination, const Rect& source)
+    {
+        // The GL backend uses true for GL_NEAREST. Keep V2 node boundaries sharp.
+        map.setInterpolateTexture(true);
+        map.draw(destination, source);
+    }
     void setBroodEnvironment(bool enabled);
     void setMap(const libsiedler2::ArchivItem_Map& s2map);
 

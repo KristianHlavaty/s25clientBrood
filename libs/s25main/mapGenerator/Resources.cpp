@@ -72,6 +72,12 @@ void addObjects(Map& map, RandomUtility& rnd, const MapSettings& settings)
         }
     }
 
+    for(const MapPoint site : map.mountainPasses)
+    {
+        const auto clearing = map.z.getPointsInRadiusWithCenter(site, 2);
+        excludedArea.insert(clearing.begin(), clearing.end());
+    }
+
     const auto distanceToExcludedArea = distancesTo(excludedArea, map.size);
 
     // 1) compute maximum water distance until mountain area
@@ -159,6 +165,23 @@ void addObjects(Map& map, RandomUtility& rnd, const MapSettings& settings)
     }
 }
 
+namespace {
+unsigned oreAmount(RandomUtility& rnd, OreRichness richness)
+{
+    // Always consume the same roll, even for Full. Changing richness must
+    // preserve ore locations, ore types and subsequent wildlife rolls.
+    const unsigned amount = rnd.randomValue(1, 7);
+    switch(richness)
+    {
+        case OreRichness::Low: return 1 + amount / 3;
+        case OreRichness::Rich: return 5 + amount / 3;
+        case OreRichness::Full: return 7;
+        case OreRichness::Mixed: return amount;
+    }
+    return amount;
+}
+} // namespace
+
 void addResources(Map& map, RandomUtility& rnd, const MapSettings& settings)
 {
     const auto& textures = map.textureMap;
@@ -229,7 +252,8 @@ void addResources(Map& map, RandomUtility& rnd, const MapSettings& settings)
                     if(!resources[ptD] && textures.all(ptD, isMinableMountain))
                     {
                         --mRI.budget;
-                        resources[ptD] = mRI.resource + rnd.randomValue(1, 8);
+                        // The loader reserves the zero quantity at each eight-value boundary.
+                        resources[ptD] = mRI.resource + oreAmount(rnd, settings.oreRichness);
                     }
                 }
             }
@@ -240,6 +264,23 @@ void addResources(Map& map, RandomUtility& rnd, const MapSettings& settings)
         {
             resources[pt] = libsiedler2::R_Water;
         }
+    }
+}
+
+void removeUnusableDeposits(Map& map)
+{
+    // Match MapLoader::placeAndFixWater and removeUnusableFishResources.
+    const auto water = [&map](MapPoint pt) { return map.textureMap.all(pt, isWater); };
+    RTTR_FOREACH_PT(MapPoint, map.size)
+    {
+        auto& deposit = map.resources[pt];
+        if(deposit == libsiedler2::R_Water)
+        {
+            // Minimum humidity across the six triangles must give at least one unit after rounding.
+            if(map.textureMap.any(pt, [](const TerrainDesc& t) { return t.humidity * 7 < 50; }))
+                deposit = libsiedler2::R_None;
+        } else if(deposit == libsiedler2::R_Fish && (!water(pt) || !helpers::containsIf(map.z.getNeighbours(pt), water)))
+            deposit = libsiedler2::R_None;
     }
 }
 

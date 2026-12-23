@@ -29,6 +29,7 @@ public:
     NodeMapBase<libsiedler2::Animal> animals;
     std::vector<Triangle> harbors;
     std::vector<MapPoint> hqPositions;
+    std::vector<MapPoint> mountainPasses;
     TextureMap textureMap;
 
     const std::string name;

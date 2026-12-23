@@ -5,6 +5,9 @@
 #include "iwMapGenerator.h"
 #include "Loader.h"
 #include "controls/ctrlComboBox.h"
+#include "controls/ctrlMapWorkshop.h"
+#include "controls/ctrlTextButton.h"
+#include "controls/ctrlText.h"
 #include "controls/ctrlProgress.h"
 #include "helpers/containerUtils.h"
 #include "helpers/format.hpp"
@@ -18,12 +21,12 @@
 
 using namespace rttr::mapGenerator;
 
-iwMapGenerator::iwMapGenerator(MapSettings& settings)
+iwMapGenerator::iwMapGenerator(MapSettings& settings, SavedCallback onSaved)
     : IngameWindow(CGI_MAP_GENERATOR, IngameWindow::posLastOrCenter, Extent(270, 520), _("Map Generator"),
                    LOADER.getImageN("resource", 41), true, CloseBehavior::Custom),
-      mapSettings(settings)
+      mapSettings(settings), onSaved(std::move(onSaved)), world(std::make_shared<WorldDescription>())
 {
-    WorldDescription desc;
+    WorldDescription& desc = *world;
     GameDataLoader gdLoader(desc);
     if(!gdLoader.load())
     {
@@ -39,7 +42,7 @@ iwMapGenerator::iwMapGenerator(MapSettings& settings)
     constexpr Extent buttonSize(100, 20);
 
     curPos.y += 30;
-    ctrlComboBox* combo = addComboBox(ID_cbNumPlayers, curPos, comboSize, TextureColor::Grey, NormalFont, 100);
+    ctrlComboBox* combo = addComboBox(ID_cbNumPlayers, curPos, Extent(200, 20), TextureColor::Grey, NormalFont, 120);
     for(unsigned n = 2; n <= MAX_PLAYERS; n++)
         combo->addItem(helpers::format(_("%1% players"), n));
 
@@ -116,6 +119,8 @@ iwMapGenerator::iwMapGenerator(MapSettings& settings)
     addTextButton(ID_btBack, curPos, buttonSize, TextureColor::Red1, _("Back"), NormalFont);
     addTextButton(ID_btApply, DrawPoint(130, curPos.y), buttonSize, TextureColor::Green2, _("Apply"), NormalFont);
 
+    addTextButton(ID_btV2, DrawPoint(226, 28), Extent(24, 24), TextureColor::Green2, "V2", NormalFont,
+                  _("Live preview and save map"));
     reset();
 }
 
@@ -123,51 +128,112 @@ void iwMapGenerator::msgButtonClick(const unsigned ctrl_id)
 {
     switch(ctrl_id)
     {
+        case ID_btV2: toggleWorkshop(); break;
         case ID_btBack: close(); break;
         case ID_btApply:
-            apply();
+            mapSettings = readSettings();
             close();
             break;
     }
 }
 
-void iwMapGenerator::apply()
+void iwMapGenerator::toggleWorkshop()
 {
-    mapSettings.numPlayers = getCtrl<ctrlComboBox>(ID_cbNumPlayers)->getSelection().value() + 2;
-    mapSettings.ratioGold = getCtrl<ctrlProgress>(ID_pgGoldRatio)->getPosition();
-    mapSettings.ratioIron = getCtrl<ctrlProgress>(ID_pgIronRatio)->getPosition();
-    mapSettings.ratioCoal = getCtrl<ctrlProgress>(ID_pgCoalRatio)->getPosition();
-    mapSettings.ratioGranite = getCtrl<ctrlProgress>(ID_pgGraniteRatio)->getPosition();
-    mapSettings.rivers = getCtrl<ctrlProgress>(ID_pgRivers)->getPosition();
-    mapSettings.trees = getCtrl<ctrlProgress>(ID_pgTrees)->getPosition();
-    mapSettings.stonePiles = getCtrl<ctrlProgress>(ID_pgStonePiles)->getPosition();
+    const bool open = !workshop || !workshop->isVisible();
+    if(!workshop)
+        workshop = addCtrl(std::make_unique<ctrlMapWorkshop>(*this, ID_workshop, world));
+
+    // Fit the V2 richness selector between the ore mix and surface controls.
+    constexpr unsigned labels[] = {ID_txtGold, ID_txtIron, ID_txtCoal, ID_txtGranite, ID_txtRivers, ID_txtTrees,
+                                   ID_txtStonePiles};
+    constexpr unsigned bars[] = {ID_pgGoldRatio, ID_pgIronRatio, ID_pgCoalRatio, ID_pgGraniteRatio, ID_pgRivers,
+                                 ID_pgTrees, ID_pgStonePiles};
+    for(int i = 0; i < 7; ++i)
+    {
+        const int y = 270 + (open ? (i + (i >= 4)) * 26 : i * 30);
+        getCtrl<ctrlText>(labels[i])->setPos(DrawPoint(20, y + 5));
+        getCtrl<ctrlProgress>(bars[i])->setPos(DrawPoint(120, y));
+    }
+    workshop->setVisible(open);
+    getCtrl<ctrlButton>(ID_btApply)->setVisible(!open);
+    auto* toggle = getCtrl<ctrlTextButton>(ID_btV2);
+    toggle->setText(open ? "V1" : "V2");
+    toggle->setTooltip(open ? _("Classic generator") : _("Live preview and save map"));
+    toggle->hideTooltip();
+    auto* back = getCtrl<ctrlButton>(ID_btBack);
+    back->setPos(DrawPoint(20, open ? 529 : 480));
+    back->resize(open ? Extent(230, 25) : Extent(100, 20));
+    setTitle(open ? _("Map Generator V2") : _("Map Generator"));
+    resize(open ? Extent(766, 570) : Extent(270, 520));
+    moveToCenter();
+    if(open)
+        workshop->requestPreview();
+    else
+    {
+        getCtrl<ctrlComboBox>(ID_cbIslands)->setVisible(true);
+        getCtrl<ctrlText>(ID_txtIslands)->setText(_("Islands"));
+    }
+}
+
+void iwMapGenerator::msgProgressChange(unsigned, unsigned short)
+{
+    if(workshop && workshop->isVisible())
+        workshop->requestPreview();
+}
+
+void iwMapGenerator::msgComboSelectItem(unsigned, unsigned)
+{
+    if(workshop && workshop->isVisible())
+        workshop->requestPreview();
+}
+
+void iwMapGenerator::mapSaved(const boost::filesystem::path& path)
+{
+    mapSettings = readSettings();
+    close();
+    if(onSaved)
+        onSaved(path);
+}
+
+MapSettings iwMapGenerator::readSettings() const
+{
+    MapSettings draft = mapSettings;
+    draft.numPlayers = getCtrl<ctrlComboBox>(ID_cbNumPlayers)->getSelection().value() + 2;
+    draft.ratioGold = getCtrl<ctrlProgress>(ID_pgGoldRatio)->getPosition();
+    draft.ratioIron = getCtrl<ctrlProgress>(ID_pgIronRatio)->getPosition();
+    draft.ratioCoal = getCtrl<ctrlProgress>(ID_pgCoalRatio)->getPosition();
+    draft.ratioGranite = getCtrl<ctrlProgress>(ID_pgGraniteRatio)->getPosition();
+    draft.rivers = getCtrl<ctrlProgress>(ID_pgRivers)->getPosition();
+    draft.trees = getCtrl<ctrlProgress>(ID_pgTrees)->getPosition();
+    draft.stonePiles = getCtrl<ctrlProgress>(ID_pgStonePiles)->getPosition();
 
     switch(getCtrl<ctrlComboBox>(ID_cbMountainDist)->getSelection().value())
     {
-        case 0: mapSettings.mountainDistance = MountainDistance::Close; break;
-        case 1: mapSettings.mountainDistance = MountainDistance::Normal; break;
-        case 2: mapSettings.mountainDistance = MountainDistance::Far; break;
-        case 3: mapSettings.mountainDistance = MountainDistance::VeryFar; break;
+        case 0: draft.mountainDistance = MountainDistance::Close; break;
+        case 1: draft.mountainDistance = MountainDistance::Normal; break;
+        case 2: draft.mountainDistance = MountainDistance::Far; break;
+        case 3: draft.mountainDistance = MountainDistance::VeryFar; break;
     }
     switch(getCtrl<ctrlComboBox>(ID_cbMapStyle)->getSelection().value())
     {
-        case 0: mapSettings.style = MapStyle::Water; break;
-        case 1: mapSettings.style = MapStyle::Land; break;
-        case 2: mapSettings.style = MapStyle::Mixed; break;
+        case 0: draft.style = MapStyle::Water; break;
+        case 1: draft.style = MapStyle::Land; break;
+        case 2: draft.style = MapStyle::Mixed; break;
     }
-    mapSettings.size.x =
+    draft.size.x =
       s25util::fromStringClassic<unsigned>(getCtrl<ctrlComboBox>(ID_cbMapSizeX)->getSelectedText().value_or("128"));
-    mapSettings.size.y =
+    draft.size.y =
       s25util::fromStringClassic<unsigned>(getCtrl<ctrlComboBox>(ID_cbMapSizeY)->getSelectedText().value_or("128"));
     switch(getCtrl<ctrlComboBox>(ID_cbIslands)->getSelection().value())
     {
-        case 0: mapSettings.islands = IslandAmount::Few; break;
-        case 1: mapSettings.islands = IslandAmount::Normal; break;
-        case 2: mapSettings.islands = IslandAmount::Many; break;
+        case 0: draft.islands = IslandAmount::Few; break;
+        case 1: draft.islands = IslandAmount::Normal; break;
+        case 2: draft.islands = IslandAmount::Many; break;
     }
     const auto& mapType = getCtrl<ctrlComboBox>(ID_cbMapType)->getSelection();
     if(mapType)
-        mapSettings.type = DescIdx<LandscapeDesc>(*mapType);
+        draft.type = DescIdx<LandscapeDesc>(*mapType);
+    return draft;
 }
 
 void iwMapGenerator::reset()

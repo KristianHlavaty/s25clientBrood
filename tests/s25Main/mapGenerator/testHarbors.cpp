@@ -119,4 +119,30 @@ BOOST_AUTO_TEST_CASE(PlaceHarbors_places_no_harbor_near_river)
     BOOST_TEST(map.harbors.empty());
 }
 
+BOOST_AUTO_TEST_CASE(Usable_harbors_follow_loader_layers_and_sea_size)
+{
+    // One small buildable landing in an otherwise empty sea, crossing the map seam.
+    for(const auto size : {MapExtent(4, 6), MapExtent(10, 8)})
+    {
+        Map map = createMap(size);
+        map.getTextures().resize(size, TexturePair(map.textureMap.find(isShipableWater)));
+        const MapPoint landing(0, 0);
+        map.textureMap.set(landing, map.textureMap.find(isBuildableLand));
+        map.harbors.emplace_back(false, landing);
+        BOOST_TEST(getUsableHarbors(map).empty());
+
+        map.harbors.emplace_back(true, landing);
+        map.harbors.emplace_back(true, landing);
+        const auto usable = getUsableHarbors(map);
+        // The landing and its six neighbors are no longer sea nodes.
+        if(size.x == 4)
+            BOOST_TEST(usable.empty());
+        else
+        {
+            BOOST_REQUIRE_EQUAL(usable.size(), 1u);
+            BOOST_CHECK(usable.front() == landing);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()

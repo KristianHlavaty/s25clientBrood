@@ -139,6 +139,9 @@ void RandomMap::create(const MapSettings& settings)
         case MapStyle::Land: createLandMap(); break;
     }
 
+    if(settings.mountainPasses)
+        createMountainPasses(map_);
+
     addObjects(map_, rnd_, settings_);
     addResources(map_, rnd_, settings_);
     addAnimals(map_, rnd_);

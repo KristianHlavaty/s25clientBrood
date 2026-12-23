@@ -14,8 +14,10 @@ class Window;
 /// Übersichtskarte (MapPreview)
 class ctrlPreviewMinimap : public ctrlMinimap
 {
-    /// Minimap
+protected:
     PreviewMinimap minimap;
+    virtual void drawTerrain() { drawMap(minimap); }
+    virtual void drawMarkers();
     /// Startpositionen der Spieler
     struct Player
     {

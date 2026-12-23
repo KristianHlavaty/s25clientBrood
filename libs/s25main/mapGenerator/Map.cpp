@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "mapGenerator/Map.h"
-#include "helpers/containerUtils.h"
 #include "gameData/MaxPlayers.h"
 #include "libsiedler2/enumTypes.h"
 #include <stdexcept>
@@ -36,7 +35,17 @@ libsiedler2::Archiv Map::createArchiv() const
 
     if(players != hqPositions.size())
         throw std::logic_error("Not all players have an HQ set");
-    RTTR_Assert(!helpers::contains(hqPositions, MapPoint::invalid()));
+    // A crowded generator fallback can choose an occupied site. Never let
+    // the next player overwrite a start in the SWD object layer.
+    for(unsigned i = 0; i < players; ++i)
+    {
+        const auto pt = hqPositions[i];
+        if(pt.x >= size.x || pt.y >= size.y)
+            throw std::runtime_error("Invalid HQ position");
+        for(unsigned j = 0; j < i; ++j)
+            if(z.calcDistance(pt, hqPositions[j]) < 3)
+                throw std::runtime_error("Not enough space between headquarters");
+    }
     // First players go into the header
     const unsigned numPlayersInHeader =
       std::min(static_cast<unsigned>(header->maxPlayers), static_cast<unsigned>(hqPositions.size()));
@@ -83,9 +92,9 @@ libsiedler2::Archiv Map::createArchiv() const
     for(const Triangle& t : harbors)
     {
         if(t.rsu)
-            rsu[t.position.x + t.position.y * size.y] |= libsiedler2::HARBOR_MASK;
+            rsu[this->z.getIdx(t.position)] |= libsiedler2::HARBOR_MASK;
         else
-            lsd[t.position.x + t.position.y * size.y] |= libsiedler2::HARBOR_MASK;
+            lsd[this->z.getIdx(t.position)] |= libsiedler2::HARBOR_MASK;
     }
 
     libsiedler2::Archiv info;

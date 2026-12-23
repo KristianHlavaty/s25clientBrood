@@ -6,6 +6,12 @@
 
 #include "IngameWindow.h"
 #include "mapGenerator/MapSettings.h"
+#include <boost/filesystem/path.hpp>
+#include <functional>
+#include <memory>
+
+struct WorldDescription;
+class ctrlMapWorkshop;
 
 /// Window to configure parameters used for random map generation
 class iwMapGenerator : public IngameWindow
@@ -41,22 +47,28 @@ public:
         ID_cbMountainDist,
         ID_pgTrees,
         ID_pgStonePiles,
-        ID_cbIslands
+        ID_cbIslands,
+        ID_btV2,
+        ID_workshop
     };
 
-    /**
-     * Creates a new ingame window to configure the random map generator.
-     * @param settings reference to the settings to be manipulated
-     */
-    iwMapGenerator(rttr::mapGenerator::MapSettings& settings);
+    using SavedCallback = std::function<void(const boost::filesystem::path&)>;
+    explicit iwMapGenerator(rttr::mapGenerator::MapSettings& settings, SavedCallback onSaved = {});
 
     void msgButtonClick(unsigned ctrl_id) override;
 
+    void msgProgressChange(unsigned, unsigned short) override;
+    void msgComboSelectItem(unsigned, unsigned) override;
+    rttr::mapGenerator::MapSettings readSettings() const;
+    void mapSaved(const boost::filesystem::path& path);
+
 private:
     rttr::mapGenerator::MapSettings& mapSettings;
+    SavedCallback onSaved;
+    std::shared_ptr<WorldDescription> world;
+    ctrlMapWorkshop* workshop = nullptr;
+    void toggleWorkshop();
 
     /// Reset the UI to the values of @ref mapSettings
     void reset();
-    /// Updates @ref mapSettings with the values currently configured in the UI.
-    void apply();
 };

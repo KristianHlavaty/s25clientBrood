@@ -4,9 +4,12 @@
 
 #include "mapGenerator/Harbors.h"
 #include "commonDefines.h"
+#include "helpers/EnumRange.h"
 #include "mapGenerator/Algorithms.h"
 #include "mapGenerator/Islands.h"
 #include "mapGenerator/TextureHelper.h"
+#include <queue>
+#include <set>
 
 namespace rttr::mapGenerator {
 
@@ -105,6 +108,71 @@ void placeHarbors(Map& map, const std::vector<River>& rivers, int coastSize, int
             }
         }
     }
+}
+
+namespace {
+bool hasNavigableSea(const Map& map, MapPoint start)
+{
+    // World::getSeaFromCoastalPoint only accepts seas with >20 nodes. Bound the
+    // search at the threshold rather than flooding an entire ocean per harbor.
+    if(!map.textureMap.all(start, isShipableWater))
+        return false;
+    std::set<MapPoint, MapPointLess> visited{start};
+    std::queue<MapPoint> pending;
+    pending.push(start);
+    while(!pending.empty())
+    {
+        const auto pt = pending.front();
+        pending.pop();
+        for(const auto neighbor : map.z.getNeighbours(pt))
+        {
+            if(map.textureMap.all(neighbor, isShipableWater) && visited.insert(neighbor).second)
+            {
+                if(visited.size() > 20)
+                    return true;
+                pending.push(neighbor);
+            }
+        }
+    }
+    return false;
+}
+
+bool hasUsableCoast(const Map& map, MapPoint harbor)
+{
+    // As in MapLoader::initSeasAndHarbors, ignore the north-west approach.
+    for(const auto dir : helpers::EnumRange<Direction>{})
+    {
+        if(dir == Direction::NorthWest)
+            continue;
+        const MapPoint coast = map.z.getNeighbour(harbor, dir);
+        if(map.textureMap.all(coast, isWater))
+            continue;
+        for(const auto neighbor : map.z.getNeighbours(coast))
+        {
+            if(hasNavigableSea(map, neighbor))
+                return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
+std::vector<MapPoint> getUsableHarbors(const Map& map)
+{
+    // The archive stores bits in both layers, but MapLoader reads Terrain1 only.
+    std::set<MapPoint, MapPointLess> markers;
+    for(const Triangle& triangle : map.harbors)
+    {
+        if(triangle.rsu)
+            markers.insert(triangle.position);
+    }
+    std::vector<MapPoint> result;
+    for(const MapPoint pt : markers)
+    {
+        if(hasUsableCoast(map, pt))
+            result.push_back(pt);
+    }
+    return result;
 }
 
 } // namespace rttr::mapGenerator

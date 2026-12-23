@@ -9,6 +9,8 @@
 #include "Settings.h"
 #include "WindowManager.h"
 #include "controls/ctrlButton.h"
+#include "controls/ctrlMapWorkshop.h"
+#include "controls/ctrlCheck.h"
 #include "controls/ctrlComboBox.h"
 #include "controls/ctrlEdit.h"
 #include "controls/ctrlOptionGroup.h"
@@ -69,6 +71,38 @@ BOOST_AUTO_TEST_CASE(MinimizeWindow)
     // And fully expand to old size
     wnd.setMinimized(false);
     BOOST_TEST_REQUIRE(wnd.getSize() == oldSize);
+}
+
+BOOST_AUTO_TEST_CASE(MapGeneratorV2KeepsClassicSettingsAndCancel)
+{
+    using W = iwMapGenerator;
+    rttr::mapGenerator::MapSettings settings;
+    W wnd(settings);
+    const auto classic = wnd.getSize();
+    auto* back = wnd.getCtrl<ctrlButton>(W::ID_btBack);
+    const auto backPos = back->getPos();
+    BOOST_REQUIRE(!wnd.getCtrl<ctrlMapWorkshop>(W::ID_workshop));
+    wnd.getCtrl<ctrlProgress>(W::ID_pgGoldRatio)->setPosition(72);
+    wnd.msgButtonClick(W::ID_btV2);
+    auto* panel = wnd.getCtrl<ctrlMapWorkshop>(W::ID_workshop);
+    BOOST_REQUIRE(panel && panel->isVisible());
+    BOOST_TEST(!wnd.getCtrl<ctrlButton>(W::ID_btApply)->isVisible());
+    BOOST_TEST(wnd.getSize().x <= 800u);
+    BOOST_TEST(wnd.getSize().y <= 600u);
+    const auto* stones = wnd.getCtrl<ctrlProgress>(W::ID_pgStonePiles);
+    for(const auto* check : panel->getCtrls<ctrlCheck>())
+    {
+        BOOST_TEST(check->getPos().y >= stones->getPos().y + int(stones->getSize().y));
+        BOOST_TEST(check->getPos().y + int(check->getSize().y) <= back->getPos().y);
+    }
+    wnd.msgButtonClick(W::ID_btV2);
+    BOOST_TEST(!panel->isVisible());
+    BOOST_TEST(wnd.getSize() == classic);
+    BOOST_TEST(back->getPos() == backPos);
+    BOOST_TEST(wnd.getCtrl<ctrlButton>(W::ID_btApply)->isVisible());
+    BOOST_TEST(wnd.readSettings().ratioGold == 72u);
+    wnd.msgButtonClick(W::ID_btBack);
+    BOOST_TEST(settings.ratioGold == 9u);
 }
 
 BOOST_AUTO_TEST_CASE(IwMapGenerator)

@@ -37,6 +37,14 @@ enum class IslandAmount : uint8_t
     Many = 30
 };
 
+enum class OreRichness
+{
+    Mixed,
+    Low,
+    Rich,
+    Full
+};
+
 struct MapSettings
 {
     void makeValid();
@@ -55,6 +63,8 @@ struct MapSettings
     MountainDistance mountainDistance = MountainDistance::Normal;
     DescIdx<LandscapeDesc> type = DescIdx<LandscapeDesc>(0);
     MapStyle style = MapStyle::Mixed;
+    bool mountainPasses = false;
+    OreRichness oreRichness = OreRichness::Mixed;
 };
 
 } // namespace rttr::mapGenerator

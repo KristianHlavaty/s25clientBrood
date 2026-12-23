@@ -15,6 +15,7 @@
 #include "libsiedler2/ArchivItem_Map.h"
 #include "libsiedler2/ArchivItem_Map_Header.h"
 #include "s25util/Log.h"
+#include <algorithm>
 
 PreviewMinimap::PreviewMinimap(const libsiedler2::ArchivItem_Map* const s2map)
 {
@@ -34,7 +35,14 @@ void PreviewMinimap::setMap(const libsiedler2::ArchivItem_Map& s2map)
     objects = s2map.getLayer(MapLayer::ObjectType);
     terrain1 = s2map.getLayer(MapLayer::Terrain1);
     terrain2 = s2map.getLayer(MapLayer::Terrain2);
-    if(s2map.hasLayer(MapLayer::Shadows))
+    // Generated SWD maps reserve this layer but leave every byte zero.
+    const auto hasShading = [&s2map] {
+        if(!s2map.hasLayer(MapLayer::Shadows))
+            return false;
+        const auto& layer = s2map.getLayer(MapLayer::Shadows);
+        return std::any_of(layer.begin(), layer.end(), [](uint8_t shade) { return shade != 0; });
+    };
+    if(hasShading())
         shadows = s2map.getLayer(MapLayer::Shadows);
     else
         calcShadows(s2map.getLayer(MapLayer::Altitude));
@@ -104,7 +112,7 @@ unsigned PreviewMinimap::calcPixelColor(const MapPoint pt, const unsigned t)
     {
         const auto id = t == 0 ? terrain1[getMMIdx(pt)] : terrain2[getMMIdx(pt)];
         // Match MapLoader for flagged terrain such as harbor sites.
-        color = broodEnabled ? broodColors[id & 0x3F] : terrain2Clr[id];
+        color = broodEnabled ? broodColors[id & 0x3F] : terrain2Clr[id & 0x3F];
 
         // Schattierung
         const int shading = shadows[getMMIdx(pt)] - 0x40;

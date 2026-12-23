@@ -37,4 +37,7 @@ std::vector<std::vector<MapPoint>> findCoastlines(const Map& map, const std::vec
  */
 void placeHarbors(Map& map, const std::vector<River>& rivers, int coastSize = 32, int nodesPerHarbor = 64);
 
+/// Return the unique harbor markers retained by MapLoader after its sea/coast checks.
+std::vector<MapPoint> getUsableHarbors(const Map& map);
+
 } // namespace rttr::mapGenerator

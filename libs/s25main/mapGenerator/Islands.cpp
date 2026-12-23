@@ -37,7 +37,7 @@ Island createIsland(Map& map, RandomUtility& rnd, unsigned size, unsigned minLan
 
     while(!queue.empty() && island.size() < size)
     {
-        const MapPoint& currentPoint = queue.top();
+        const MapPoint currentPoint = queue.top();
 
         queue.pop();
 

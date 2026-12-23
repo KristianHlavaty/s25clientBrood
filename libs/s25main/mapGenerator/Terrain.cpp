@@ -67,4 +67,73 @@ void resetSeaLevel(Map& map, RandomUtility& rnd, unsigned seaLevel)
     }
 }
 
+void createMountainPasses(Map& map)
+{
+    // Territory already crosses mountains. Replace blocked peaks with walkable
+    // rock and make room for military buildings inside wide mining regions.
+    auto& terrain = map.textureMap;
+    const auto rock = terrain.find(isMinableMountain);
+    // The native mountain meadow has a rocky fringe and supports buildings
+    // without adding farmland. Winter uses buildable snow for the same ID.
+    const auto terrace = terrain.find([](const TerrainDesc& t) {
+        return t.s2Id == 0x12 && t.is(ETerrain::Buildable);
+    });
+    RTTR_FOREACH_PT(MapPoint, map.size)
+    {
+        for(const bool rsu : {true, false})
+        {
+            const Triangle triangle(rsu, pt);
+            if(terrain.check(triangle, isSnowOrLava))
+                terrain.set(triangle, rock);
+        }
+    }
+
+    const auto depth = distancesTo(map.size, [&](MapPoint pt) { return !terrain.all(pt, isMinableMountain); });
+    auto candidates = selectPoints([&](MapPoint pt) { return depth[pt] >= 2; }, map.size);
+    std::stable_sort(candidates.begin(), candidates.end(),
+                     [&](MapPoint a, MapPoint b) { return depth[a] > depth[b]; });
+
+    NodeMapBase<uint8_t> reserved;
+    reserved.resize(map.size, 0);
+    const auto reserve = [&](MapPoint center, unsigned radius) {
+        for(const auto pt : map.z.getPointsInRadiusWithCenter(center, radius))
+            reserved[pt] = 1;
+    };
+    for(const auto pt : map.hqPositions)
+        reserve(pt, 5);
+    for(const auto& harbor : map.harbors)
+        reserve(harbor.position, 5);
+
+    for(const auto pt : candidates)
+    {
+        if(reserved[pt])
+            continue;
+        flattenForCastleBuilding(map.z, pt);
+        // Only the center gets six buildable triangles. The mixed rim can
+        // carry roads and a flag without creating extra building plots.
+        terrain.set(pt, terrace);
+        map.mountainPasses.push_back(pt);
+        // Nine nodes leave room for a flag and border inside a fortress's
+        // eleven-node claim while keeping the rest of the ridge mineable.
+        reserve(pt, 8);
+    }
+}
+
+std::vector<MapPoint> getArableLand(const Map& map)
+{
+    // Match nofFarmer::getNewFieldPointQuality before roads or fields are placed.
+    NodeMapBase<uint8_t> blocked;
+    blocked.resize(map.size, 0);
+    for(const auto hq : map.hqPositions)
+    {
+        blocked[hq] = 1;
+        for(const auto neighbor : map.z.getNeighbours(hq))
+            blocked[neighbor] = 1;
+    }
+    return selectPoints([&](MapPoint pt) {
+        return !blocked[pt] && map.objectTypes[pt] == libsiedler2::OT_Empty
+               && map.textureMap.all(pt, [](const TerrainDesc& terrain) { return terrain.isVital(); });
+    }, map.size);
+}
+
 } // namespace rttr::mapGenerator

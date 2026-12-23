@@ -133,7 +133,10 @@ BOOST_AUTO_TEST_CASE(AddResources_updates_resources_according_to_textures)
             if(map.resources[pt] == R_None)
                 numMountainWithoutRes++; // LCOV_EXCL_LINE
             else
+            {
+                BOOST_TEST((map.resources[pt] & 7) != 0);
                 numMountainWithRes++;
+            }
         } else if(map.textureMap.all(pt, isWater))
             BOOST_TEST_REQUIRE(map.resources[pt] == R_Fish);
         else
