@@ -434,6 +434,7 @@ BOOST_FIXTURE_TEST_CASE(WildlifeInAddonSettings, uiHelper::Fixture)
     WINDOWMANAGER.draw();
     BOOST_REQUIRE(ggs.wildlifeMask.has_value());
     BOOST_TEST(*ggs.wildlifeMask == UINT32_MAX);
+    BOOST_TEST(ggs.extraWildlifeMask == GlobalGameSettings::allExtraWildlife);
     BOOST_TEST(ggs.rareLandBears);
 
     auto& client = openSettings(false);
@@ -462,13 +463,14 @@ BOOST_FIXTURE_TEST_CASE(WildlifeInAddonSettings, uiHelper::Fixture)
     WINDOWMANAGER.draw();
     BOOST_TEST(!ggs.wildlifeMask.has_value());
     BOOST_TEST(!ggs.rareLandBears);
+    BOOST_TEST(ggs.extraWildlifeMask == 0u);
 }
 
 BOOST_FIXTURE_TEST_CASE(WildlifePickerDraft, uiHelper::Fixture)
 {
     std::vector<iwWildlife::Mask> applied;
-    auto save = [&](iwWildlife::Mask mask, bool) { applied.push_back(mask); };
-    auto& picker = WINDOWMANAGER.show(std::make_unique<iwWildlife>(std::nullopt, 2, false, save));
+    auto save = [&](iwWildlife::Mask mask, bool, uint16_t) { applied.push_back(mask); };
+    auto& picker = WINDOWMANAGER.show(std::make_unique<iwWildlife>(std::nullopt, 2, false, 0, save));
     WINDOWMANAGER.draw();
     auto click = [&](unsigned id) {
         const auto* button = picker.getCtrl<ctrlButton>(id);
@@ -500,7 +502,7 @@ BOOST_FIXTURE_TEST_CASE(WildlifePickerDraft, uiHelper::Fixture)
 
     for(unsigned action : {12u, 13u, 14u, 15u})
     {
-        auto& next = WINDOWMANAGER.show(std::make_unique<iwWildlife>(applied.front(), 2, false, save));
+        auto& next = WINDOWMANAGER.show(std::make_unique<iwWildlife>(applied.front(), 2, false, 0, save));
         static_cast<Window&>(next).msgButtonClick(action);
         static_cast<Window&>(next).msgButtonClick(16);
         WINDOWMANAGER.draw();
@@ -510,7 +512,7 @@ BOOST_FIXTURE_TEST_CASE(WildlifePickerDraft, uiHelper::Fixture)
     BOOST_TEST(applied[2].value() == UINT32_MAX);
     BOOST_TEST(applied[3].value() == 0u);
     BOOST_TEST(applied[4].value() != 0u);
-    auto& cancel = WINDOWMANAGER.show(std::make_unique<iwWildlife>(applied.front(), 2, false, save));
+    auto& cancel = WINDOWMANAGER.show(std::make_unique<iwWildlife>(applied.front(), 2, false, 0, save));
     static_cast<Window&>(cancel).msgButtonClick(14);
     WINDOWMANAGER.msgKeyDown(KeyEvent(KeyType::Escape));
     WINDOWMANAGER.draw();
@@ -518,14 +520,72 @@ BOOST_FIXTURE_TEST_CASE(WildlifePickerDraft, uiHelper::Fixture)
     BOOST_TEST(!WINDOWMANAGER.getTopMostWindow());
 }
 
+BOOST_FIXTURE_TEST_CASE(WildlifePickerExtras, uiHelper::Fixture)
+{
+    uint16_t applied = 0;
+    auto save = [&](iwWildlife::Mask mask, bool rare, uint16_t extras) {
+        BOOST_TEST(!mask.has_value());
+        BOOST_TEST(!rare);
+        applied = extras;
+    };
+    auto& picker = WINDOWMANAGER.show(std::make_unique<iwWildlife>(std::nullopt, 2, false, 0, save));
+    WINDOWMANAGER.draw();
+    auto click = [&](unsigned id) {
+        const auto* button = picker.getCtrl<ctrlButton>(id);
+        BOOST_REQUIRE(button);
+        BOOST_REQUIRE(button->isVisible());
+        MouseCoords mc(button->getDrawPos() + button->getSize() / 2);
+        WINDOWMANAGER.msgMouseMove(mc);
+        mc.ldown = true;
+        WINDOWMANAGER.msgLeftDown(mc);
+        mc.ldown = false;
+        WINDOWMANAGER.msgLeftUp(mc);
+    };
+    click(21);
+    WINDOWMANAGER.draw();
+    BOOST_TEST(!picker.getCtrl<ctrlButton>(0)->isVisible());
+    BOOST_TEST(!picker.getCtrl<ctrlButton>(20)->isVisible());
+    for(unsigned i = 22; i <= 31; ++i)
+        BOOST_TEST(!picker.getCtrl<ctrlButton>(i)->getCheck());
+    click(32);
+    for(unsigned i = 22; i <= 31; ++i)
+        BOOST_TEST(picker.getCtrl<ctrlButton>(i)->getCheck());
+    click(32);
+    click(22);
+    click(31);
+    click(10);
+    BOOST_TEST(!picker.getCtrl<ctrlButton>(22)->isVisible());
+    BOOST_TEST(picker.getCtrl<ctrlButton>(0)->getCheck());
+    click(21);
+    BOOST_TEST(picker.getCtrl<ctrlButton>(31)->getCheck());
+    click(16);
+    WINDOWMANAGER.draw();
+    BOOST_TEST(applied == 0x201u);
+
+    // Clearing all sets and picking only the peacock must preserve an explicit empty base mask.
+    auto extrasOnly = [&](iwWildlife::Mask mask, bool, uint16_t extras) {
+        BOOST_REQUIRE(mask.has_value());
+        BOOST_TEST(*mask == 0u);
+        applied = extras;
+    };
+    auto& next = WINDOWMANAGER.show(std::make_unique<iwWildlife>(std::nullopt, 2, false, applied, extrasOnly));
+    BOOST_TEST(next.getCtrl<ctrlButton>(21)->getCheck());
+    auto& window = static_cast<Window&>(next);
+    window.msgButtonClick(14);
+    window.msgButtonClick(31);
+    window.msgButtonClick(16);
+    WINDOWMANAGER.draw();
+    BOOST_TEST(applied == 0x200u);
+}
+
 BOOST_FIXTURE_TEST_CASE(WildlifePickerRareBears, uiHelper::Fixture)
 {
     bool applied = false;
-    auto save = [&](iwWildlife::Mask mask, bool rare) {
+    auto save = [&](iwWildlife::Mask mask, bool rare, uint16_t) {
         BOOST_TEST(!mask.has_value());
         applied = rare;
     };
-    auto& picker = WINDOWMANAGER.show(std::make_unique<iwWildlife>(std::nullopt, 1, false, save));
+    auto& picker = WINDOWMANAGER.show(std::make_unique<iwWildlife>(std::nullopt, 1, false, 0, save));
     auto* bears = picker.getCtrl<ctrlButton>(20);
     BOOST_REQUIRE(bears);
     auto click = [&](unsigned id) { static_cast<Window&>(picker).msgButtonClick(id); };
@@ -551,22 +611,28 @@ BOOST_FIXTURE_TEST_CASE(WildlifePickerRareBears, uiHelper::Fixture)
 
 BOOST_FIXTURE_TEST_CASE(WildlifePickerClient, uiHelper::Fixture)
 {
-    auto& view = WINDOWMANAGER.show(std::make_unique<iwWildlife>(0u, 0, false, iwWildlife::Apply{}));
+    auto& view = WINDOWMANAGER.show(std::make_unique<iwWildlife>(0u, 0, false, 0, iwWildlife::Apply{}));
     BOOST_TEST(!view.getCtrl<ctrlButton>(16));
     static_cast<Window&>(view).msgButtonClick(0);
     BOOST_TEST(!view.getCtrl<ctrlButton>(0)->getCheck());
-    view.sync(0x80000000u, 0, false);
+    view.sync(0x80000000u, 0, false, 0);
     static_cast<Window&>(view).msgButtonClick(11);
     BOOST_TEST(view.getCtrl<ctrlButton>(7)->getCheck());
     static_cast<Window&>(view).msgButtonClick(14);
     BOOST_TEST(view.getCtrl<ctrlButton>(7)->getCheck());
-    view.sync(std::nullopt, 1, true);
+    view.sync(std::nullopt, 1, true, 0);
     BOOST_TEST(!view.getCtrl<ctrlButton>(20)->getEnabled());
     static_cast<Window&>(view).msgButtonClick(20);
     BOOST_TEST(view.getCtrl<ctrlButton>(20)->getCheck());
     BOOST_TEST(!view.getCtrl<ctrlButton>(7)->getCheck());
     static_cast<Window&>(view).msgButtonClick(9);
     BOOST_TEST(view.getCtrl<ctrlButton>(7)->getCheck());
+    static_cast<Window&>(view).msgButtonClick(21);
+    view.sync(std::nullopt, 1, true, 0x0200);
+    BOOST_TEST(view.getCtrl<ctrlButton>(31)->getCheck());
+    BOOST_TEST(!view.getCtrl<ctrlButton>(32)->getEnabled());
+    static_cast<Window&>(view).msgButtonClick(31);
+    BOOST_TEST(view.getCtrl<ctrlButton>(31)->getCheck());
     static_cast<Window&>(view).msgButtonClick(17);
     WINDOWMANAGER.draw();
     BOOST_TEST(!WINDOWMANAGER.getTopMostWindow());

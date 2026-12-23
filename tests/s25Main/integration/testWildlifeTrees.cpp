@@ -22,15 +22,17 @@ struct SpawnCounts
     unsigned alive = 0;
     unsigned bears = 0;
     unsigned unexpected = 0;
+    unsigned seenExtras = 0;
 };
 
-SpawnCounts runForest(unsigned frequency, std::optional<uint32_t> selection, bool landBears)
+SpawnCounts runForest(unsigned frequency, std::optional<uint32_t> selection, bool landBears, uint16_t extras = 0)
 {
     WorldFixture<CreateEmptyWorld, 0, 80, 80> fixture;
     auto& world = fixture.world;
     fixture.ggs.setSelection(AddonId::MORE_ANIMALS, frequency);
     fixture.ggs.wildlifeMask = selection;
     fixture.ggs.rareLandBears = landBears;
+    fixture.ggs.extraWildlifeMask = extras;
 
     // Use the same meadow, 3200 mature trees and seed for each configuration.
     RANDOM.init(12345);
@@ -52,7 +54,12 @@ SpawnCounts runForest(unsigned frequency, std::optional<uint32_t> selection, boo
             if(figure.getType() != NodalObjectType::Animal)
                 continue;
             const auto& animal = static_cast<const noAnimal&>(figure);
-            if(selection && !(*selection & wildlife::bit(animal.getSpecies(), animal.wildlifeSet())))
+            if(const auto extra = animal.extraWildlife())
+            {
+                result.seenExtras |= 1u << *extra;
+                if(!(extras & (1u << *extra)) || wildlife::extraSpecies[*extra] != animal.getSpecies())
+                    ++result.unexpected;
+            } else if(selection && !(*selection & wildlife::bit(animal.getSpecies(), animal.wildlifeSet())))
                 ++result.unexpected;
             if(animal.canHunted())
             {
@@ -111,6 +118,23 @@ BOOST_AUTO_TEST_CASE(LandBearsRespectSelectionAndSwitch)
     BOOST_TEST(excluded.bears == 0u);
     BOOST_TEST(excluded.alive > 0u);
     BOOST_TEST(runForest(5, 0u, true).alive == 0u);
+}
+
+BOOST_AUTO_TEST_CASE(ExtraWildlifeSharesExistingSpawnEvents)
+{
+    const auto normal = runForest(5, std::nullopt, false);
+    const auto mixed = runForest(5, std::nullopt, false, GlobalGameSettings::allExtraWildlife);
+    BOOST_TEST(normal.seenExtras == 0u);
+    BOOST_TEST(mixed.producers == normal.producers);
+    BOOST_TEST(mixed.alive == normal.alive);
+    BOOST_TEST(mixed.seenExtras == (GlobalGameSettings::allExtraWildlife & ~1u));
+    BOOST_TEST(runForest(5, 0u, false, 1u).alive == 0u);
+
+    constexpr uint16_t catsAndWolves = (1u << 7) | (1u << 4);
+    const auto low = runForest(0, 0u, false, catsAndWolves);
+    const auto high = runForest(5, 0u, false, catsAndWolves);
+    BOOST_TEST(high.seenExtras == catsAndWolves);
+    BOOST_TEST(high.alive > low.alive * 5u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

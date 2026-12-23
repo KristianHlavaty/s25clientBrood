@@ -80,7 +80,8 @@ public:
     bool loadFonts();
     /// Load files required during a game
     bool loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, const std::vector<Nation>& nations,
-                         const std::vector<AddonId>& enabledAddons, std::optional<uint32_t> wildlifeMask = std::nullopt);
+                         const std::vector<AddonId>& enabledAddons, std::optional<uint32_t> wildlifeMask = std::nullopt,
+                         uint16_t extraWildlifeMask = 0);
     /// Load all given files with the default palette
     bool loadFiles(const std::vector<std::string>& files);
     bool loadResources(const std::vector<ResourceId>& resources);
@@ -180,6 +181,11 @@ public:
         return getAnimalSprite(species, dir, ANIMAL_MAX_ANIMATION_STEPS + step, set);
     }
     ITexture* getWildlifePreview(unsigned set, Species species, unsigned frame);
+    ITexture* getExtraWildlifePreview(unsigned index, unsigned frame);
+    glSmartBitmap& getExtraAnimalSprite(unsigned index, Direction dir, unsigned frame)
+    {
+        return (*optionalAnimals_.at(index))[dir][frame];
+    }
     void clearWildlifePreviews();
 
     glSmartBitmap broodBakeryShell; // Finished walls with empty shelf and unlit oven
@@ -283,6 +289,9 @@ private:
     unsigned defaultWildlifeSet_ = 0;
     uint32_t wildlifeMask_ = 0;
     std::array<helpers::EnumArray<std::unique_ptr<AnimalAnimationSprites>, Species>, 4> extraWildlife_;
+    uint16_t optionalAnimalMask_ = 0;
+    std::array<std::unique_ptr<AnimalAnimationSprites>, 10> optionalAnimals_;
+    ITexture* previewAnimal(unsigned set, Species species, unsigned frame, std::optional<unsigned> extra);
     struct WildlifePreviews;
     std::unique_ptr<WildlifePreviews> wildlifePreviews_;
     bool isWinterGFX_;

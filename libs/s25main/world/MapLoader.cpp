@@ -496,14 +496,17 @@ bool isOpenForWildlife(const GameWorldBase& world, MapPoint pt)
 
 void placeCustomWildlife(GameWorldBase& world, const libsiedler2::ArchivItem_Map& map, uint32_t mask)
 {
-    if(!mask)
+    // With no explicit base mask, this helper is also used to place one
+    // fallback bear after the authored animals have already been spawned.
+    const uint16_t extras = world.getGGS().wildlifeMask ? world.getGGS().extraWildlifeMask : 0;
+    if(!mask && !extras)
         return;
 
     const bool bears = wildlife::enabled(mask, Species::PolarBear);
     const bool rareBears = bears && world.getGGS().rareLandBears;
-    const bool ducks = wildlife::enabled(mask, Species::Duck);
+    const bool ducks = wildlife::enabled(mask, Species::Duck, extras);
     const bool land = std::any_of(wildlife::land.begin(), wildlife::land.end(),
-                                  [mask](Species species) { return wildlife::enabled(mask, species); });
+                                  [mask, extras](Species species) { return wildlife::enabled(mask, species, extras); });
 
     // Keep the map's population budget and prefer its original sites. A selection can
     // require habitats the map author didn't use, so retain alternatives as well.
@@ -559,7 +562,7 @@ void placeCustomWildlife(GameWorldBase& world, const libsiedler2::ArchivItem_Map
 
     // The next object ID fixes the appearance for each species, including after reload.
     // Prefer underrepresented appearances and use synchronized rolls to break ties.
-    helpers::EnumArray<std::array<unsigned, 4>, Species> counts{};
+    helpers::EnumArray<std::array<unsigned, wildlife::appearanceCount>, Species> counts{};
     std::vector<Species> choices;
     choices.reserve(helpers::NumEnumValues_v<Species>);
     for(unsigned i = 0; i < population; ++i)
@@ -569,10 +572,10 @@ void placeCustomWildlife(GameWorldBase& world, const libsiedler2::ArchivItem_Map
         choices.clear();
         for(const auto species : helpers::EnumRange<Species>{})
         {
-            if((rareBears && species == Species::PolarBear) || !wildlife::enabled(mask, species)
+            if((rareBears && species == Species::PolarBear) || !wildlife::enabled(mask, species, extras)
                || sitesFor(species).empty())
                 continue;
-            const unsigned count = counts[species][wildlife::chooseSet(mask, species, id)];
+            const unsigned count = counts[species][wildlife::chooseSet(mask, species, id, extras)];
             if(count < least)
             {
                 least = count;
@@ -584,7 +587,7 @@ void placeCustomWildlife(GameWorldBase& world, const libsiedler2::ArchivItem_Map
         if(choices.empty())
             break;
         const auto species = choices[RANDOM.rand(RANDOM_CONTEXT2(0), static_cast<int>(choices.size()))];
-        ++counts[species][wildlife::chooseSet(mask, species, id)];
+        ++counts[species][wildlife::chooseSet(mask, species, id, extras)];
         noAnimal::spawn(world, species, sitesFor(species).take());
     }
 }

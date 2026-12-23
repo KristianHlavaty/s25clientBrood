@@ -278,6 +278,36 @@ BOOST_AUTO_TEST_CASE(WildlifeOverridesAreOptionalMatchSettings)
     BOOST_TEST(!settings.rareLandBears);
 }
 
+BOOST_AUTO_TEST_CASE(ExtraWildlifeIsOptInPerMatch)
+{
+    GlobalGameSettings settings;
+    BOOST_TEST(settings.extraWildlifeMask == 0u);
+    Serializer defaults;
+    settings.serialize(defaults);
+    GlobalGameSettings loaded;
+    for(const unsigned mask : {1u, 0x200u, 0x155u, 0x3FFu})
+    {
+        settings.extraWildlifeMask = static_cast<uint16_t>(mask);
+        GlobalGameSettings copy(settings);
+        GlobalGameSettings assigned;
+        assigned = copy;
+        BOOST_TEST(assigned.extraWildlifeMask == mask);
+        Serializer data;
+        assigned.serialize(data);
+        BOOST_TEST(data.getLength() == defaults.getLength() + 8u);
+        Serializer reader(data.getData(), data.getLength());
+        loaded.deserialize(reader);
+        BOOST_TEST(loaded.extraWildlifeMask == mask);
+        BOOST_TEST(!loaded.wildlifeMask.has_value());
+        BOOST_TEST(!loaded.rareLandBears);
+    }
+    Serializer legacy(defaults.getData(), defaults.getLength());
+    loaded.deserialize(legacy);
+    BOOST_TEST(loaded.extraWildlifeMask == 0u);
+    settings.loadSettings();
+    BOOST_TEST(settings.extraWildlifeMask == 0u);
+}
+
 BOOST_AUTO_TEST_CASE(BroodGraphicsAreOptInForNewAndLegacyGames)
 {
     GlobalGameSettings ggs;
@@ -537,6 +567,30 @@ BOOST_FIXTURE_TEST_CASE(BaseSaveLoad, RandWorldFixture)
     }
 }
 
+BOOST_FIXTURE_TEST_CASE(ExtraWildlifeSave, EmptyWorldFixture1P)
+{
+    ggs.extraWildlifeMask = 0x201u;
+    ggs.wildlifeMask = 0u;
+    ggs.rareLandBears = true;
+    Savegame save;
+    for(const auto& player : world.getPlayers())
+        save.addPlayer(player);
+    save.ggs = ggs;
+    save.start_gf = em.getCurrentGF();
+    save.sgd.makeSnapshot(*game);
+    TmpFile tmpFile;
+    BOOST_REQUIRE(tmpFile.isValid());
+    tmpFile.close();
+    BOOST_REQUIRE(save.save(tmpFile.filePath, "Extra wildlife"));
+    Savegame loaded;
+    BOOST_REQUIRE(loaded.load(tmpFile.filePath, SaveGameDataToLoad::All));
+    BOOST_TEST(loaded.getMinorVersion() == 4u);
+    BOOST_TEST(loaded.ggs.extraWildlifeMask == 0x201u);
+    BOOST_REQUIRE(loaded.ggs.wildlifeMask.has_value());
+    BOOST_TEST(*loaded.ggs.wildlifeMask == 0u);
+    BOOST_TEST(loaded.ggs.rareLandBears);
+}
+
 struct ReplayMapFixture
 {
     MapInfo map;
@@ -585,30 +639,43 @@ BOOST_FIXTURE_TEST_CASE(EmptyReplayRecordingIsRemoved, ReplayMapFixture)
     BOOST_TEST_REQUIRE(!replay.isRecording());
     BOOST_TEST(!bfs::exists(tmpFile.filePath));
 }
-BOOST_FIXTURE_TEST_CASE(ReplayWithRareBearsAndDefaultWildlife, ReplayMapFixture)
+
+static void checkWildlifeReplay(ReplayMapFixture& fixture, bool bears, uint16_t extraMask, unsigned expectedVersion)
 {
     Replay replay;
-    for(const BasePlayerInfo& player : players)
+    for(const BasePlayerInfo& player : fixture.players)
         replay.addPlayer(player);
-    replay.ggs.rareLandBears = true;
+    replay.ggs.rareLandBears = bears;
+    replay.ggs.extraWildlifeMask = extraMask;
     TmpFile tmpFile;
     BOOST_TEST_REQUIRE(tmpFile.isValid());
     tmpFile.close();
     bfs::remove(tmpFile.filePath);
-    BOOST_TEST_REQUIRE(replay.startRecording(tmpFile.filePath, map, 42));
+    BOOST_TEST_REQUIRE(replay.startRecording(tmpFile.filePath, fixture.map, 42));
     GlobalGameSettings ggs = replay.ggs;
-    Game game(ggs, 0u, players);
+    Game game(ggs, 0u, fixture.players);
     PlayerGameCommands cmds = GetTestCommands().create(game).result;
     addReplayCmds(replay, cmds);
     BOOST_TEST_REQUIRE(replay.stopRecording());
 
     Replay loaded;
     BOOST_TEST_REQUIRE(loaded.loadHeader(tmpFile.filePath));
-    BOOST_TEST(loaded.getMinorVersion() == 6u);
+    BOOST_TEST(loaded.getMinorVersion() == expectedVersion);
     MapInfo newMap;
     BOOST_TEST_REQUIRE(loaded.loadGameData(newMap));
-    BOOST_TEST(loaded.ggs.rareLandBears);
+    BOOST_TEST(loaded.ggs.rareLandBears == bears);
+    BOOST_TEST(loaded.ggs.extraWildlifeMask == extraMask);
     BOOST_TEST(!loaded.ggs.wildlifeMask.has_value());
+}
+
+BOOST_FIXTURE_TEST_CASE(ReplayWithRareBearsAndDefaultWildlife, ReplayMapFixture)
+{
+    checkWildlifeReplay(*this, true, 0, 6);
+}
+
+BOOST_FIXTURE_TEST_CASE(ReplayWithExtraWildlife, ReplayMapFixture)
+{
+    checkWildlifeReplay(*this, false, GlobalGameSettings::allExtraWildlife, 7);
 }
 
 BOOST_FIXTURE_TEST_CASE(ReplayWithMap, ReplayMapFixture)
@@ -868,7 +935,7 @@ BOOST_AUTO_TEST_CASE(WildlifeChoicesRespectHabitatsAndAppearance)
     BOOST_TEST(seen == mask);
 }
 
-static void checkHuntedAnimal(EmptyWorldFixture1P& fixture, Species species)
+static void checkHuntedAnimal(EmptyWorldFixture1P& fixture, Species species, std::optional<unsigned> extra = {})
 {
     auto& ggs = fixture.ggs;
     auto& world = fixture.world;
@@ -877,6 +944,11 @@ static void checkHuntedAnimal(EmptyWorldFixture1P& fixture, Species species)
     ggs.rareLandBears = species == Species::PolarBear;
     ggs.setSelection(AddonId::BROOD_GRAPHICS, ggs.rareLandBears ? 0u : 1u);
     ggs.wildlifeMask = wildlife::bit(species, 2) | wildlife::bit(species, 3);
+    if(extra)
+    {
+        ggs.wildlifeMask = 0u;
+        ggs.extraWildlifeMask = static_cast<uint16_t>(1u << *extra);
+    }
     const MapPoint hut(4, 4);
     const MapPoint spawn(6, 5);
     auto* workplace = static_cast<nobUsual*>(BuildingFactory::createBuilding(world, BuildingType::Hunter, hut, 0,
@@ -890,7 +962,10 @@ static void checkHuntedAnimal(EmptyWorldFixture1P& fixture, Species species)
         em.executeNextGF();
     BOOST_REQUIRE(prey.isReadyForShooting());
     const auto appearance = prey.wildlifeSet();
-    BOOST_REQUIRE((appearance == 2 || appearance == 3));
+    if(extra)
+        BOOST_REQUIRE(prey.extraWildlife() == extra);
+    else
+        BOOST_REQUIRE((appearance == 2 || appearance == 3));
     const auto facing = prey.getCurMoveDir();
     const auto pos = prey.getPos();
     for(unsigned i = 0; i < 500 && !prey.canBeSkinned(); ++i)
@@ -914,6 +989,38 @@ static void checkHuntedAnimal(EmptyWorldFixture1P& fixture, Species species)
     BOOST_REQUIRE(restored->getSpecies() == species);
     BOOST_REQUIRE(restored->getCurMoveDir() == facing);
     BOOST_TEST(restored->wildlifeSet() == appearance);
+    BOOST_REQUIRE(restored->extraWildlife() == extra);
+    // The hunter must retrieve the carcass before the 300-frame decay timer.
+    rttrSkipGfs(em, 285);
+    for(const auto& figure : world.getFigures(pos))
+        BOOST_REQUIRE(figure.getType() != NodalObjectType::Animal);
+}
+
+BOOST_AUTO_TEST_CASE(ExtraLandWildlifeHuntAndReload)
+{
+    for(unsigned i = 1; i < wildlife::extraSpecies.size(); ++i)
+    {
+        BOOST_TEST_CONTEXT("Extra animal " << i)
+        {
+            EmptyWorldFixture1P fixture;
+            checkHuntedAnimal(fixture, wildlife::extraSpecies[i], i);
+        }
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(ExtraSwanStaysAquatic, EmptyWorldFixture1P)
+{
+    ggs.wildlifeMask = 0u;
+    ggs.extraWildlifeMask = 1u;
+    BOOST_REQUIRE(!wildlife::chooseSpecies(0, Species::Stag, 1, ggs.extraWildlifeMask));
+    const MapPoint pos(6, 5);
+    auto& swan = world.addFigure(pos, std::make_unique<noAnimal>(Species::Duck, pos));
+    BOOST_REQUIRE(swan.extraWildlife() == 0u);
+    BOOST_TEST(!swan.canHunted());
+    swan.startLiving(); // No water in this fixture, so the swan immediately starts fading.
+    BOOST_TEST(!swan.canBeSkinned());
+    RTTR_SKIP_GFS(31);
+    BOOST_REQUIRE(world.getFigures(pos).empty());
 }
 
 BOOST_FIXTURE_TEST_CASE(HuntedAnimalKeepsFacingThroughDeathAndReload, EmptyWorldFixture1P)

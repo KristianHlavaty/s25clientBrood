@@ -42,6 +42,9 @@ public:
     std::optional<uint32_t> wildlifeMask;
     /// Allow rare land spawns independently of the environment's default wildlife set.
     bool rareLandBears = false;
+    /// Ten optional original-style animals, independent of the environment and legacy mask.
+    static constexpr uint16_t allExtraWildlife = 0x03FFu;
+    uint16_t extraWildlifeMask = 0;
 
     unsigned getNumAddons() const { return addons.size(); }
     const Addon* getAddon(unsigned idx, unsigned& status) const;

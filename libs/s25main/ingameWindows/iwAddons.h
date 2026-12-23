@@ -54,6 +54,7 @@ private:
 
     std::optional<unsigned> landscapeSet_;
     std::optional<uint32_t> wildlifeMask_;
+    uint16_t extraWildlifeMask_ = 0;
     bool rareLandBears_ = false;
     bool editWildlife_ = false;
     unsigned wildlifeIndex_ = 0;

@@ -60,7 +60,8 @@ void noAnimal::spawn(GameWorldBase& gameWorld, Species requested, MapPoint pos)
 {
     if(const auto mask = gameWorld.getGGS().wildlifeMask)
     {
-        const auto choice = wildlife::chooseSpecies(*mask, requested, GameObject::getObjIDCounter() + 1);
+        const auto choice = wildlife::chooseSpecies(*mask, requested, GameObject::getObjIDCounter() + 1,
+                                                    gameWorld.getGGS().extraWildlifeMask);
         if(!choice)
             return;
         requested = *choice;
@@ -71,8 +72,26 @@ void noAnimal::spawn(GameWorldBase& gameWorld, Species requested, MapPoint pos)
 unsigned noAnimal::wildlifeSet() const
 {
     // Both the ID and the match settings survive saves. Choosing artwork must never advance the game RNG.
-    const auto& mask = world->getGGS().wildlifeMask;
-    return mask ? wildlife::chooseSet(*mask, species, getObjId()) : LOADER.defaultWildlifeSet();
+    const auto& ggs = world->getGGS();
+    if(ggs.wildlifeMask)
+        return wildlife::chooseSet(*ggs.wildlifeMask, species, getObjId(), ggs.extraWildlifeMask);
+
+    // In environment-following mode reserve one slot per species for the default set.
+    if(ggs.extraWildlifeMask)
+    {
+        const auto choice = wildlife::chooseSet(0xFFu, species, getObjId(), ggs.extraWildlifeMask);
+        if(choice >= wildlife::firstExtra)
+            return choice;
+    }
+    return LOADER.defaultWildlifeSet();
+}
+
+std::optional<unsigned> noAnimal::extraWildlife() const
+{
+    const unsigned set = wildlifeSet();
+    if(set < wildlife::firstExtra)
+        return std::nullopt;
+    return set - wildlife::firstExtra;
 }
 
 void noAnimal::startLiving()
@@ -84,6 +103,12 @@ void noAnimal::startLiving()
 void noAnimal::draw(DrawPoint drawPt)
 {
     const unsigned set = wildlifeSet();
+    const bool extra = set >= wildlife::firstExtra;
+    const auto sprite = [&](unsigned frame) -> glSmartBitmap& {
+        if(extra)
+            return LOADER.getExtraAnimalSprite(set - wildlife::firstExtra, getCurMoveDir(), frame);
+        return LOADER.getAnimalSprite(species, getCurMoveDir(), frame, set);
+    };
 
     switch(state)
     {
@@ -101,10 +126,10 @@ void noAnimal::draw(DrawPoint drawPt)
             const unsigned aniStep = GAMECLIENT.interpolate(ASCENT_ANIMATION_STEPS[getAscent()], current_ev) % steps;
 
             // Zeichnen
-            LOADER.getAnimalSprite(species, getCurMoveDir(), aniStep, set).draw(drawPt);
+            sprite(aniStep).draw(drawPt);
 
             // Bei Enten und Schafen: Soll ein Sound gespielt werden?
-            if(species == Species::Duck || species == Species::Sheep)
+            if(!extra && (species == Species::Duck || species == Species::Sheep))
             {
                 const unsigned now = VIDEODRIVER.getTickCount();
                 // Wurde der Soundzeitpunkt schon überschritten?
@@ -124,7 +149,7 @@ void noAnimal::draw(DrawPoint drawPt)
         case State::Paused:
         {
             // Stehend zeichnen
-            LOADER.getAnimalSprite(species, getCurMoveDir(), 0, set).draw(drawPt);
+            sprite(0).draw(drawPt);
         }
         break;
         case State::Dead:
@@ -141,11 +166,12 @@ void noAnimal::draw(DrawPoint drawPt)
             }
             const auto alpha =
               static_cast<unsigned char>(fading ? 255u - GAMECLIENT.interpolate(255u, current_ev) : 255u);
-            auto& corpse = LOADER.getDeadAnimalSprite(species, getCurMoveDir(), step, set);
+            auto& corpse = extra ? sprite(ANIMAL_MAX_ANIMATION_STEPS + step)
+                                 : LOADER.getDeadAnimalSprite(species, getCurMoveDir(), step, set);
             if(!corpse.empty())
                 corpse.draw(drawPt, setAlpha(COLOR_WHITE, alpha));
             else if(fading)
-                LOADER.getAnimalSprite(species, getCurMoveDir(), 0, set).draw(drawPt, setAlpha(COLOR_WHITE, alpha));
+                sprite(0).draw(drawPt, setAlpha(COLOR_WHITE, alpha));
         }
         break;
     }
@@ -274,7 +300,7 @@ void noAnimal::walked()
             }
 
             // Bei Enten und Schafen: Soundzeitpunkt ggf. setzen
-            if(species == Species::Duck || species == Species::Sheep)
+            if((species == Species::Duck || species == Species::Sheep) && !extraWildlife())
             {
                 const unsigned now = VIDEODRIVER.getTickCount();
                 // Wurde der Soundzeitpunkt schon überschritten?

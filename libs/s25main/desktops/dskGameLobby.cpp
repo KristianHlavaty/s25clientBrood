@@ -1115,7 +1115,7 @@ void dskGameLobby::CI_GGSChanged(const GlobalGameSettings& /*ggs*/)
     {
         const auto& settings = gameLobby_->getSettings();
         picker->sync(settings.wildlifeMask, settings.isEnabled(AddonId::BROOD_GRAPHICS) ? wildlifeSet_ : 0u,
-                     settings.rareLandBears);
+                     settings.rareLandBears, settings.extraWildlifeMask);
     }
     const GlobalGameSettings& ggs = gameLobby_->getSettings();
 

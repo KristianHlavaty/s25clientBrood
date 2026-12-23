@@ -223,12 +223,21 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
         }
     };
     // Mixed wildlife must keep every direction and collapse independent of the landscape.
-    BOOST_REQUIRE(LOADER.loadFilesAtGame("<RTTR_GAME>/DATA/MAP_0_Z.LST", false, nations, {}, 0xFFFFFFFFu));
+    BOOST_REQUIRE(LOADER.loadFilesAtGame("<RTTR_GAME>/DATA/MAP_0_Z.LST", false, nations, {}, 0xFFFFFFFFu, 0x3FFu));
     LOADER.fillCaches();
     checkWildlife("", 0);
     checkWildlife("bro_faun", 1);
     checkWildlife("bro_ashfaun", 2);
     checkWildlife("bro_icefaun", 3);
+    for(unsigned i = 0; i < 10; ++i)
+    {
+        BOOST_REQUIRE(LOADER.getExtraWildlifePreview(i, 0));
+        for(const auto dir : helpers::EnumRange<Direction>{})
+            for(unsigned frame = 0; frame < 12; ++frame)
+                BOOST_TEST(!LOADER.getExtraAnimalSprite(i, dir, frame).empty());
+    }
+    BOOST_TEST(!LOADER.getExtraWildlifePreview(10, 0));
+    LOADER.clearWildlifePreviews();
     BOOST_REQUIRE(LOADER.loadFilesAtGame("<RTTR_GAME>/DATA/MAP_2_Z.LST", true, nations, {AddonId::BROOD_GRAPHICS},
                                          1u << (16 + rttr::enumCast(Species::Fox))));
     LOADER.fillCaches();

@@ -44,14 +44,17 @@ uint8_t Replay::getLatestMinorVersion() const
     // 8.4  Hunter/skinner/AI search for animals in a circle instead of a square (radius-based)
     // 8.5: Explicit wildlife selection alters spawning and must be understood by the reader.
     // 8.6: Rare land bears change movement and spawning even with the default wildlife set.
-    return 6;
+    // 8.7: Extra animals alter spawning and require support for the new appearances.
+    return 7;
 }
 
 uint8_t Replay::getWriteMinorVersion() const
 {
     // Keep default matches readable by v35. An explicit empty selection also changes simulation.
-    if(ggs.rareLandBears)
+    if(ggs.extraWildlifeMask & GlobalGameSettings::allExtraWildlife)
         return getLatestMinorVersion();
+    if(ggs.rareLandBears)
+        return 6;
     return ggs.wildlifeMask ? 5 : 4;
 }
 

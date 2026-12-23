@@ -25,6 +25,7 @@ namespace {
 // This is deliberately separate from registered addons, addon presets and persistent user settings.
 constexpr unsigned WILDLIFE_MASK_ID = 0x01500001;
 constexpr unsigned RARE_LAND_BEARS_ID = 0x01500002;
+constexpr unsigned EXTRA_WILDLIFE_MASK_ID = 0x01500003;
 constexpr std::array<BuildingType, 4> MINE_BUILDING_TYPES = {BuildingType::GraniteMine, BuildingType::CoalMine,
                                                              BuildingType::IronMine, BuildingType::GoldMine};
 } // namespace
@@ -39,7 +40,7 @@ GlobalGameSettings::GlobalGameSettings()
 GlobalGameSettings::GlobalGameSettings(const GlobalGameSettings& ggs)
     : speed(ggs.speed), objective(ggs.objective), startWares(ggs.startWares), lockedTeams(ggs.lockedTeams),
       exploration(ggs.exploration), teamView(ggs.teamView), randomStartPosition(ggs.randomStartPosition),
-      wildlifeMask(ggs.wildlifeMask), rareLandBears(ggs.rareLandBears)
+      wildlifeMask(ggs.wildlifeMask), rareLandBears(ggs.rareLandBears), extraWildlifeMask(ggs.extraWildlifeMask)
 {
     registerAllAddons();
     for(const AddonWithState& addon : ggs.addons)
@@ -61,6 +62,7 @@ GlobalGameSettings& GlobalGameSettings::operator=(const GlobalGameSettings& ggs)
     randomStartPosition = ggs.randomStartPosition;
     wildlifeMask = ggs.wildlifeMask;
     rareLandBears = ggs.rareLandBears;
+    extraWildlifeMask = ggs.extraWildlifeMask;
     for(const AddonWithState& addon : ggs.addons)
         setSelection(addon.addon->getId(), addon.status);
 
@@ -226,6 +228,7 @@ void GlobalGameSettings::loadSettings()
 {
     wildlifeMask.reset();
     rareLandBears = false;
+    extraWildlifeMask = 0;
     resetAddons();
 
     bool migrateLegacyInexhaustibleMines = false;
@@ -270,7 +273,8 @@ void GlobalGameSettings::serialize(Serializer& ser) const
     ser.pushBool(teamView);
     ser.pushBool(randomStartPosition);
 
-    ser.pushUnsignedInt(getNumAddons() + (wildlifeMask ? 1u : 0u) + (rareLandBears ? 1u : 0u));
+    const unsigned extra = extraWildlifeMask & allExtraWildlife;
+    ser.pushUnsignedInt(getNumAddons() + (wildlifeMask ? 1u : 0u) + (rareLandBears ? 1u : 0u) + (extra ? 1u : 0u));
     for(const AddonWithState& addon : addons)
     {
         ser.pushUnsignedInt(static_cast<unsigned>(addon.addon->getId()));
@@ -287,6 +291,11 @@ void GlobalGameSettings::serialize(Serializer& ser) const
     {
         ser.pushUnsignedInt(RARE_LAND_BEARS_ID);
         ser.pushUnsignedInt(1u);
+    }
+    if(extra)
+    {
+        ser.pushUnsignedInt(EXTRA_WILDLIFE_MASK_ID);
+        ser.pushUnsignedInt(extra);
     }
 }
 
@@ -307,6 +316,7 @@ void GlobalGameSettings::deserialize(Serializer& ser)
 
     wildlifeMask.reset();
     rareLandBears = false;
+    extraWildlifeMask = 0;
     resetAddons();
 
     bool migrateLegacyInexhaustibleMines = false;
@@ -314,6 +324,11 @@ void GlobalGameSettings::deserialize(Serializer& ser)
     {
         auto addon = static_cast<AddonId>(ser.popUnsignedInt());
         unsigned status = ser.popUnsignedInt();
+        if(static_cast<unsigned>(addon) == EXTRA_WILDLIFE_MASK_ID)
+        {
+            extraWildlifeMask = static_cast<uint16_t>(status & allExtraWildlife);
+            continue;
+        }
         if(static_cast<unsigned>(addon) == RARE_LAND_BEARS_ID)
         {
             rareLandBears = status != 0;

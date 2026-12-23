@@ -7,6 +7,7 @@
 #include "helpers/OptionalEnum.h"
 #include "noMovable.h"
 #include "gameTypes/AnimalTypes.h"
+#include <optional>
 
 class GameWorldBase;
 class nofHunter;
@@ -67,6 +68,7 @@ public:
     GO_Type getGOT() const final { return GO_Type::Animal; }
     Species getSpecies() const { return species; }
     unsigned wildlifeSet() const;
+    std::optional<unsigned> extraWildlife() const;
     static void spawn(GameWorldBase& gameWorld, Species requested, MapPoint pos);
 
     // An x,y zeichnen

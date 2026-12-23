@@ -48,6 +48,9 @@ BOOST_AUTO_TEST_CASE(BroodTwoProcessMultiplayer)
     const bool broodGraphics = std::getenv("RTTR_MP_BROOD_GRAPHICS") != nullptr;
     const bool bears = std::getenv("RTTR_MP_LAND_BEARS") != nullptr;
     const auto* wildlife = std::getenv("RTTR_MP_WILDLIFE");
+    const auto* extras = std::getenv("RTTR_MP_EXTRA_WILDLIFE");
+    const auto extraMask = extras ? std::stoul(extras, nullptr, 0) : 0u;
+    BOOST_REQUIRE(extraMask <= GlobalGameSettings::allExtraWildlife);
     const bool host = std::string(role) == "host";
     const boost::filesystem::path root(std::getenv("RTTR_BROOD_TEST_ROOT"));
     const boost::filesystem::path user(std::getenv("RTTR_MP_USER"));
@@ -94,6 +97,7 @@ BOOST_AUTO_TEST_CASE(BroodTwoProcessMultiplayer)
                     ggs.objective=GameObjective::None;ggs.randomStartPosition=false;
                     if(std::getenv("RTTR_MP_ADDONS")) for(auto addon:{AddonId::WINE,AddonId::LEATHER,AddonId::CHARBURNER,AddonId::CATAPULT_GRAPHICS}) ggs.setSelection(addon,1);
                     ggs.setSelection(AddonId::BROOD_GRAPHICS, broodGraphics ? 1u : 0u);
+                    ggs.extraWildlifeMask = static_cast<uint16_t>(extraMask);
                     if(wildlife)
                         ggs.wildlifeMask = static_cast<uint32_t>(std::stoul(wildlife, nullptr, 0));
                     if(bears)
@@ -112,6 +116,7 @@ BOOST_AUTO_TEST_CASE(BroodTwoProcessMultiplayer)
         if(client.getState()==ClientState::Game) {
             if(!started) {
                 BOOST_REQUIRE(observer.game);
+                BOOST_TEST(observer.game->ggs_.extraWildlifeMask == extraMask);
                 BOOST_TEST(observer.game->ggs_.isEnabled(AddonId::BROOD_GRAPHICS) == broodGraphics);
                 if(wildlife)
                 {

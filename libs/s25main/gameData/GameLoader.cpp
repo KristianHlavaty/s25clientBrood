@@ -76,7 +76,8 @@ bool GameLoader::loadTextures()
     }
 
     const LandscapeDesc& lt = game->world_.getDescription().get(game->world_.getLandscapeType());
-    if(!loader.loadFilesAtGame(lt.mapGfxPath, lt.isWinter, usedNations, enabledAddons, game->ggs_.wildlifeMask)
+    if(!loader.loadFilesAtGame(lt.mapGfxPath, lt.isWinter, usedNations, enabledAddons, game->ggs_.wildlifeMask,
+                               game->ggs_.extraWildlifeMask)
        || !loader.loadFiles(textures))
         return false;
 

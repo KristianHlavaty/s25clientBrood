@@ -105,6 +105,7 @@ void iwAddons::enableWildlife(unsigned landscapeSet, bool editable)
 {
     landscapeSet_ = landscapeSet;
     editWildlife_ = editable && policy_ == AddonChangeAllowed::All;
+    extraWildlifeMask_ = ggs.extraWildlifeMask;
     wildlifeMask_ = ggs.wildlifeMask;
     rareLandBears_ = ggs.rareLandBears;
     for(const auto& gui : addonGuis_)
@@ -132,10 +133,13 @@ void iwAddons::updateWildlifeButton()
 {
     auto* button = getCtrl<ctrlGroup>(ID_grpWildlife)->getCtrl<ctrlTextButton>(2);
     std::string status = _("Default");
-    if(wildlifeMask_ && !*wildlifeMask_)
+    if(wildlifeMask_ && !*wildlifeMask_ && !extraWildlifeMask_)
         status = _("None");
-    else if(wildlifeMask_ || rareLandBears_)
-        status = std::string(_("Custom")) + " (" + std::to_string(std::bitset<32>(wildlifeMask_.value_or(255)).count()) + ")";
+    else if(wildlifeMask_ || rareLandBears_ || extraWildlifeMask_)
+    {
+        const auto count = std::bitset<32>(wildlifeMask_.value_or(255)).count() + std::bitset<10>(extraWildlifeMask_).count();
+        status = std::string(_("Custom")) + " (" + std::to_string(count) + ")";
+    }
     button->setText(std::string(editWildlife_ ? _("Configure") : _("View")) + " - " + status);
     button->setTooltip(editWildlife_ ? _("Configure animals...") : _("View animals..."));
 }
@@ -156,8 +160,10 @@ void iwAddons::msgPaintBefore()
                 gui->setStatus(value);
         }
     }
-    if(!editWildlife_ && (wildlifeMask_ != ggs.wildlifeMask || rareLandBears_ != ggs.rareLandBears))
+    if(!editWildlife_ && (wildlifeMask_ != ggs.wildlifeMask || rareLandBears_ != ggs.rareLandBears
+                          || extraWildlifeMask_ != ggs.extraWildlifeMask))
     {
+        extraWildlifeMask_ = ggs.extraWildlifeMask;
         wildlifeMask_ = ggs.wildlifeMask;
         rareLandBears_ = ggs.rareLandBears;
         updateWildlifeButton();
@@ -176,14 +182,15 @@ void iwAddons::msgGroupButtonClick(unsigned group_id, unsigned ctrl_id)
     iwWildlife::Apply apply;
     if(editWildlife_)
     {
-        apply = [this](iwWildlife::Mask selection, bool rare) {
+        apply = [this](iwWildlife::Mask selection, bool rare, uint16_t extras) {
+            extraWildlifeMask_ = extras;
             wildlifeMask_ = selection;
             rareLandBears_ = rare;
             updateWildlifeButton();
         };
     }
     WINDOWMANAGER.show(std::make_unique<iwWildlife>(wildlifeMask_, brood ? *landscapeSet_ : 0u, rareLandBears_,
-                                                   std::move(apply)));
+                                                   extraWildlifeMask_, std::move(apply)));
 }
 
 void iwAddons::close()
@@ -212,6 +219,7 @@ void iwAddons::msgButtonClick(const unsigned ctrl_id)
                 if(editWildlife_)
                 {
                     ggs.wildlifeMask = wildlifeMask_;
+                    ggs.extraWildlifeMask = extraWildlifeMask_;
                     ggs.rareLandBears = rareLandBears_;
                 }
                 switch(policy_)
@@ -251,6 +259,7 @@ void iwAddons::msgButtonClick(const unsigned ctrl_id)
             if(editWildlife_)
             {
                 wildlifeMask_.reset();
+                extraWildlifeMask_ = 0;
                 rareLandBears_ = false;
                 updateWildlifeButton();
             }
