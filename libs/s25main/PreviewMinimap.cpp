@@ -42,7 +42,7 @@ void PreviewMinimap::setMap(const libsiedler2::ArchivItem_Map& s2map)
     terrain2Clr.clear();
     broodColors.clear();
     broodEnabled = false;
-    winter = false;
+    broodTree = broodGranite = 0;
     WorldDescription worldDesc;
     GameDataLoader gdLoader(worldDesc);
     if(!gdLoader.load())
@@ -50,14 +50,29 @@ void PreviewMinimap::setMap(const libsiedler2::ArchivItem_Map& s2map)
     else
     {
         const auto lt = worldDesc.landscapes.find([gfxSet](const LandscapeDesc& l) { return l.s2Id == gfxSet; });
-        winter = lt && worldDesc.get(lt).name == "winterworld";
-        const bool wasteland = lt && worldDesc.get(lt).name == "wasteland";
+        if(lt)
+        {
+            const auto& name = worldDesc.get(lt).name;
+            if(name == "greenland")
+            {
+                broodTree = broodMinimap::greenlandTree;
+                broodGranite = broodMinimap::greenlandGranite;
+            } else if(name == "wasteland")
+            {
+                broodTree = broodMinimap::wastelandTree;
+                broodGranite = broodMinimap::wastelandGranite;
+            } else if(name == "winterworld")
+            {
+                broodTree = broodMinimap::winterTree;
+                broodGranite = broodMinimap::winterGranite;
+            }
+        }
         for(const TerrainDesc& ter : worldDesc.terrain)
         {
             if(ter.landscape == lt)
             {
                 terrain2Clr[ter.s2Id] = ter.minimapColor;
-                if(wasteland || winter)
+                if(broodTree != 0)
                     broodColors[ter.s2Id] = broodMinimap::terrainColor(ter);
             }
         }
@@ -80,10 +95,10 @@ unsigned PreviewMinimap::calcPixelColor(const MapPoint pt, const unsigned t)
     // Baum an dieser Stelle?
     unsigned char landscapeObj = objects[getMMIdx(pt)];
     if(landscapeObj >= 0xC4 && landscapeObj <= 0xC6)
-        color = varyBrightness(broodEnabled ? (winter ? broodMinimap::winterTree : broodMinimap::wastelandTree) : TREE_COLOR, VARY_TREE_COLOR);
+        color = varyBrightness(broodEnabled ? broodTree : TREE_COLOR, VARY_TREE_COLOR);
     // Granit an dieser Stelle?
     else if(landscapeObj == 0xCC || landscapeObj == 0xCD)
-        color = varyBrightness(broodEnabled ? (winter ? broodMinimap::winterGranite : broodMinimap::wastelandGranite) : GRANITE_COLOR, VARY_GRANITE_COLOR);
+        color = varyBrightness(broodEnabled ? broodGranite : GRANITE_COLOR, VARY_GRANITE_COLOR);
     // Ansonsten die jeweilige Terrainfarbe nehmen
     else
     {

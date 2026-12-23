@@ -66,7 +66,7 @@ unsigned IngameMinimap::calcPixelColor(const MapPoint pt, const unsigned t)
         // Baum an dieser Stelle?
         if((!fow && noType == NodalObjectType::Tree) || (fow && fot == FoW_Type::Tree)) //-V807
         {
-            color = varyBrightness(broodWinter ? broodMinimap::winterTree : broodWasteland ? broodMinimap::wastelandTree : broodGreenland ? 0xFF482344 : TREE_COLOR, VARY_TREE_COLOR);
+            color = varyBrightness(broodWinter ? broodMinimap::winterTree : broodWasteland ? broodMinimap::wastelandTree : broodGreenland ? broodMinimap::greenlandTree : TREE_COLOR, VARY_TREE_COLOR);
             drawnObject = DrawnObject::Terrain;
             // Ggf. mit Spielerfarbe
             if(owner)
@@ -79,7 +79,7 @@ unsigned IngameMinimap::calcPixelColor(const MapPoint pt, const unsigned t)
         // Granit an dieser Stelle?
         else if((!fow && noType == NodalObjectType::Granite) || (fow && fot == FoW_Type::Granite))
         {
-            color = varyBrightness(broodWinter ? broodMinimap::winterGranite : broodWasteland ? broodMinimap::wastelandGranite : broodGreenland ? 0xFFBCAABC : GRANITE_COLOR, VARY_GRANITE_COLOR);
+            color = varyBrightness(broodWinter ? broodMinimap::winterGranite : broodWasteland ? broodMinimap::wastelandGranite : broodGreenland ? broodMinimap::greenlandGranite : GRANITE_COLOR, VARY_GRANITE_COLOR);
             drawnObject = DrawnObject::Terrain;
             // Ggf. mit Spielerfarbe
             if(owner)

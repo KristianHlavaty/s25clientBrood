@@ -9,6 +9,8 @@
 // Use a higher contrast than the main view at minimap scale. Leave lava,
 // unknown terrain and the shared landscape descriptors untouched.
 namespace broodMinimap {
+constexpr unsigned greenlandTree = 0xFF482344;
+constexpr unsigned greenlandGranite = 0xFFBCAABC;
 constexpr unsigned winterTree = 0xFF355260;
 constexpr unsigned winterGranite = 0xFF51405F;
 constexpr unsigned wastelandTree = 0xFF482E26;

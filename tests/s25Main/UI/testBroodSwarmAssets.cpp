@@ -122,10 +122,23 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
         header->setGfxSet(0);
         sample.init(std::move(header));
         sample.getLayer(MapLayer::Shadows).assign(4, 64);
-        sample.getLayer(MapLayer::Terrain1)[1] = 1;
+        sample.getLayer(MapLayer::Terrain1) = {8, 1, 0, 0};
+        sample.getLayer(MapLayer::Terrain2) = {5, 0x48, 0, 0};
+        sample.getLayer(MapLayer::ObjectType) = {0, 0, 0xC4, 0xCC};
         preview.setMap(sample);
-        preview.setBroodEnvironment(true);
         BOOST_TEST(preview.calcPixelColor(MapPoint(1, 0), 0) == 0xFF9C8058u);
+        preview.setBroodEnvironment(true);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(0, 0), 0) == 0xFF965F87u);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(0, 0), 1) == 0xFF0D586Fu);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(1, 0), 0) == 0xFF747693u);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(1, 0), 1) == 0xFF965F87u);
+        const auto tree = preview.calcPixelColor(MapPoint(0, 1), 0);
+        const auto granite = preview.calcPixelColor(MapPoint(1, 1), 0);
+        BOOST_TEST(getBlue(tree) > getGreen(tree));
+        BOOST_TEST(getBlue(granite) > getGreen(granite));
+        preview.setBroodEnvironment(false);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(1, 0), 0) == 0xFF9C8058u);
+        BOOST_TEST(getRed(preview.calcPixelColor(MapPoint(0, 1), 0)) == 0);
     }
     BOOST_REQUIRE_EQUAL(Portraits.size(), 16u);
     for(unsigned i = 13; i < Portraits.size(); ++i)
