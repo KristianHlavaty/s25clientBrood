@@ -368,6 +368,43 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
             }
         }
     }
+    // Compare the rendered player masks, not just the addresses of the two nation caches.
+    const auto borderMask = [](Nation nation) {
+        const auto& marker = LOADER.boundary_stone_cache[nation];
+        BOOST_REQUIRE(!marker.empty());
+        BOOST_REQUIRE(marker.isPlayer());
+        const auto size = marker.getSize();
+        libsiedler2::PixelBufferBGRA pixels(size.x * 2, size.y);
+        marker.drawTo(pixels);
+        std::string mask;
+        unsigned tinted = 0, fixed = 0, shadow = 0;
+        for(unsigned y = 0; y < size.y; ++y)
+        {
+            for(unsigned x = 0; x < size.x; ++x)
+            {
+                const auto alpha = pixels.get(x, y).getAlpha();
+                const bool player = pixels.get(x + size.x, y).getAlpha() != 0;
+                mask += player ? 'X' : '.';
+                if(player)
+                    ++tinted;
+                else if(alpha == 255)
+                    ++fixed;
+                else if(alpha != 0)
+                    ++shadow;
+            }
+            mask += '\n';
+        }
+        BOOST_TEST(tinted > 0u);
+        if(nation == Nation::BroodSwarm)
+        {
+            // The colored spine must remain visible above the fixed collar and roots.
+            BOOST_TEST(tinted >= 12u);
+            BOOST_TEST(fixed >= 8u);
+            BOOST_TEST(shadow > 0u);
+        }
+        return mask;
+    };
+    std::array<std::string, 2> broodBorderMasks;
     std::array<std::array<std::string, 6>, 2> catapultWithoutAddon;
     for(const bool addons : {false, true})
     for(const bool winter : {false, true})
@@ -804,6 +841,12 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
                         BOOST_TEST(!LOADER.building_cache[nation][building].building.empty());
                 BOOST_TEST(!LOADER.fight_cache[nation][0][0].attacking[0].empty());
             }
+            const auto mask = borderMask(Nation::BroodSwarm);
+            BOOST_TEST(mask != borderMask(Nation::Romans));
+            if(addons)
+                BOOST_TEST(mask == broodBorderMasks[winter]);
+            else
+                broodBorderMasks[winter] = mask;
             BOOST_TEST(&LOADER.getCarrierSprite(Nation::Romans, GoodType::Boards, false, Direction::West, 0)
                        != &LOADER.getCarrierSprite(Nation::BroodSwarm, GoodType::Boards, false, Direction::West, 0));
         }
