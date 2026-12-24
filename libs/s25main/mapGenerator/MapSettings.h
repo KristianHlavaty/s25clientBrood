@@ -22,6 +22,14 @@ constexpr auto maxEnumValue(MapStyle)
     return MapStyle::Mixed;
 }
 
+enum class StartDistance
+{
+    Close,
+    Normal,
+    Distant,
+    Extreme
+};
+
 enum class MountainDistance : uint8_t
 {
     Close = 5,
@@ -35,6 +43,34 @@ enum class IslandAmount : uint8_t
     Few = 0,
     Normal = 10,
     Many = 30
+};
+
+enum class TerrainPattern
+{
+    Classic,
+    Caldera,
+    Rift,
+    Archipelago,
+    Highlands,
+    Labyrinth,
+    Delta,
+    Fjords,
+    Crown
+};
+
+enum class RiverStyle
+{
+    Classic,
+    Tributaries,
+    Braided
+};
+
+enum class MapChallenge
+{
+    Normal,
+    BlackForest,
+    StoneSiege,
+    Mosaic
 };
 
 enum class OreRichness
@@ -63,8 +99,16 @@ struct MapSettings
     MountainDistance mountainDistance = MountainDistance::Normal;
     DescIdx<LandscapeDesc> type = DescIdx<LandscapeDesc>(0);
     MapStyle style = MapStyle::Mixed;
+    TerrainPattern pattern = TerrainPattern::Classic;
+    unsigned variation = 50;
+    RiverStyle riverStyle = RiverStyle::Classic;
+    unsigned scenery = 0;
+    bool mountainCover = true;
+    MapChallenge challenge = MapChallenge::Normal;
+    unsigned clearingRadius = 5;
     bool mountainPasses = false;
     OreRichness oreRichness = OreRichness::Mixed;
+    StartDistance startDistance = StartDistance::Normal;
 };
 
 } // namespace rttr::mapGenerator

@@ -32,6 +32,7 @@ private:
 
     std::vector<River> createRivers(MapPoint source = MapPoint::invalid());
     void createFreeIslands(unsigned waterNodes);
+    void createPatternMap();
     void createMixedMap();
     void createLandMap();
     void createWaterMap();

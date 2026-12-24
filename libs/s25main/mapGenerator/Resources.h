@@ -32,6 +32,6 @@ void addResources(Map& map, RandomUtility& rnd, const MapSettings& settings);
 /// Remove markers the default game setup would discard, so V2 saves and previews agree.
 void removeUnusableDeposits(Map& map);
 
-void addAnimals(Map& map, RandomUtility& rnd);
+void addAnimals(Map& map, RandomUtility& rnd, bool requireOpenGround = false);
 
 } // namespace rttr::mapGenerator

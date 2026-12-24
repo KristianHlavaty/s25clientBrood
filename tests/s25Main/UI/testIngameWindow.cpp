@@ -89,10 +89,33 @@ BOOST_AUTO_TEST_CASE(MapGeneratorV2KeepsClassicSettingsAndCancel)
     BOOST_TEST(!wnd.getCtrl<ctrlButton>(W::ID_btApply)->isVisible());
     BOOST_TEST(wnd.getSize().x <= 800u);
     BOOST_TEST(wnd.getSize().y <= 600u);
+    for(const auto id : {W::ID_cbMapSizeX, W::ID_cbMapSizeY})
+    {
+        auto* size = wnd.getCtrl<ctrlComboBox>(id);
+        size->setSelection(size->getNumItems() - 1);
+    }
+    BOOST_TEST(wnd.readSettings().size == MapExtent(2048, 2048));
+    ctrlComboBox* distance = nullptr;
+    for(auto* field : panel->getCtrls<ctrlComboBox>())
+        if(field->getPos() == DrawPoint(614, 383))
+            distance = field;
+    BOOST_REQUIRE(distance);
+    BOOST_TEST(distance->getNumItems() == 4u);
+    BOOST_TEST(distance->getSelection().value() == 1u);
+    distance->setSelection(0);
+    auto* style = wnd.getCtrl<ctrlComboBox>(W::ID_cbMapStyle);
+    style->setSelection(0); // Classic water uses one HQ per island.
+    panel->requestPreview();
+    BOOST_TEST(!distance->isVisible());
+    style->setSelection(2);
+    panel->requestPreview();
+    BOOST_TEST(distance->isVisible());
+    BOOST_TEST(distance->getSelection().value() == 0u);
     const auto* stones = wnd.getCtrl<ctrlProgress>(W::ID_pgStonePiles);
     for(const auto* check : panel->getCtrls<ctrlCheck>())
     {
-        BOOST_TEST(check->getPos().y >= stones->getPos().y + int(stones->getSize().y));
+        if(check->getPos().x < 270)
+            BOOST_TEST(check->getPos().y >= stones->getPos().y + int(stones->getSize().y));
         BOOST_TEST(check->getPos().y + int(check->getSize().y) <= back->getPos().y);
     }
     wnd.msgButtonClick(W::ID_btV2);

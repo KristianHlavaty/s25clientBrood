@@ -33,6 +33,7 @@ private:
     void msgCheckboxChange(unsigned id, bool checked) override;
     void msgEditChange(unsigned id) override;
     void msgPaintBefore() override;
+    void updateOptions();
     void showStatus(const std::string& text, bool error = false);
     void selectLayer(unsigned index);
     void save();

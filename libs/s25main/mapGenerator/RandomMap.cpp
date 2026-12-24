@@ -7,13 +7,17 @@
 #include "mapGenerator/HeadQuarters.h"
 #include "mapGenerator/Islands.h"
 #include "mapGenerator/Resources.h"
+#include "mapGenerator/RiverNetworks.h"
+#include "mapGenerator/Scenery.h"
 #include "mapGenerator/Terrain.h"
+#include "mapGenerator/TerrainPatterns.h"
 #include "mapGenerator/TextureHelper.h"
 #include "mapGenerator/Textures.h"
 
 #include "lua/GameDataLoader.h"
 #include "libsiedler2/libsiedler2.h"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace rttr::mapGenerator {
@@ -130,25 +134,44 @@ void RandomMap::create(const MapSettings& settings)
     settings_ = settings;
     map_.z.resize(settings.size, defaultHeight);
 
-    switch(settings.style)
-    {
-        case MapStyle::Water: createWaterMap(); break;
+    if(settings.pattern != TerrainPattern::Classic)
+        createPatternMap();
+    else
+        switch(settings.style)
+        {
+            case MapStyle::Water: createWaterMap(); break;
 
-        case MapStyle::Mixed: createMixedMap(); break;
+            case MapStyle::Mixed: createMixedMap(); break;
 
-        case MapStyle::Land: createLandMap(); break;
-    }
+            case MapStyle::Land: createLandMap(); break;
+        }
 
     if(settings.mountainPasses)
         createMountainPasses(map_);
 
     addObjects(map_, rnd_, settings_);
     addResources(map_, rnd_, settings_);
-    addAnimals(map_, rnd_);
+    addAnimals(map_, rnd_, settings.challenge != MapChallenge::Normal);
+    if(settings.scenery)
+        addScenery(map_, rnd_, settings.scenery);
+
+    // Keep the reservation around candidate harbors during decoration, but
+    // export only markers that survive the loader's navigable coast check.
+    if(settings.pattern != TerrainPattern::Classic)
+    {
+        const auto ports = getUsableHarbors(map_);
+        auto candidates = std::move(map_.harbors);
+        map_.harbors.clear();
+        for(const auto& t : candidates)
+            if(std::binary_search(ports.begin(), ports.end(), t.position, MapPointLess{}))
+                map_.harbors.push_back(t);
+    }
 }
 
 std::vector<River> RandomMap::createRivers(const MapPoint source)
 {
+    if(settings_.riverStyle != RiverStyle::Classic)
+        return createRiverNetwork(map_, rnd_, settings_);
     std::vector<River> rivers;
 
     const MapExtent size = settings_.size;
@@ -174,12 +197,30 @@ void RandomMap::createFreeIslands(unsigned waterNodes)
     const auto minIslandSize = std::min(200u, maxIslandSize);
     auto islandNodes = static_cast<unsigned>(islandAmount * waterNodes);
     auto islandSize = rnd_.randomValue(minIslandSize, maxIslandSize);
-    while(islandNodes >= islandSize)
+    // Every extra island recomputes distance to land across the board.
+    // Limit this optional work on large worlds without altering old seeds.
+    const bool giant = map_.size.x * map_.size.y > 512 * 512;
+    const unsigned budget = giant ? (settings_.islands == IslandAmount::Many ? 12u : 4u) : waterNodes;
+    for(unsigned i = 0; i < budget && islandNodes >= islandSize; ++i)
     {
         islandNodes -= islandSize;
         createIsland(map_, rnd_, islandSize, islandRadius, .2);
         islandSize = rnd_.randomValue(minIslandSize, maxIslandSize);
     }
+}
+
+void RandomMap::createPatternMap()
+{
+    const unsigned mountainLevel = shapeTerrain(map_, rnd_, settings_);
+    // Start streams inland, even on maps where most nodes are sea.
+    const auto land = selectPoints([this](MapPoint pt) { return map_.z[pt] > 1; }, map_.size);
+    const auto rivers = createRivers(land.empty() ? MapPoint::invalid() : rnd_.randomItem(land));
+    if(settings_.style != MapStyle::Land && settings_.islands != IslandAmount::Few)
+        createFreeIslands(helpers::count(map_.z, map_.height.minimum));
+
+    texturizer_.addTextures(mountainLevel, getCoastline(map_.size));
+    placeHarbors(map_, rivers);
+    placePatternStarts(map_, settings_);
 }
 
 void RandomMap::createMixedMap()
@@ -209,7 +250,10 @@ void RandomMap::createMixedMap()
     texturizer_.addTextures(mountainLevel, getCoastline(map_.size));
 
     placeHarbors(map_, rivers);
-    placeHeadquarters(map_, rnd_, map_.players, settings_.mountainDistance);
+    if(settings_.startDistance != StartDistance::Normal || unsigned(map_.size.x) * map_.size.y > 512u * 512u)
+        placePatternStarts(map_, settings_);
+    else
+        placeHeadquarters(map_, rnd_, map_.players, settings_.mountainDistance);
 }
 
 void RandomMap::createWaterMap()
@@ -276,7 +320,10 @@ void RandomMap::createLandMap()
 
     texturizer_.addTextures(mountainLevel, getCoastline(map_.size));
 
-    placeHeadquarters(map_, rnd_, map_.players, settings_.mountainDistance);
+    if(settings_.startDistance != StartDistance::Normal || unsigned(map_.size.x) * map_.size.y > 512u * 512u)
+        placePatternStarts(map_, settings_);
+    else
+        placeHeadquarters(map_, rnd_, map_.players, settings_.mountainDistance);
 }
 
 Map generateRandomMap(RandomUtility& rnd, const WorldDescription& worldDesc, const MapSettings& settings)

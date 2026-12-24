@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "mapGenerator/Terrain.h"
+#include "mapGenerator/Scenery.h"
 #include "mapGenerator/Algorithms.h"
 #include "mapGenerator/TextureHelper.h"
 
@@ -131,7 +132,8 @@ std::vector<MapPoint> getArableLand(const Map& map)
             blocked[neighbor] = 1;
     }
     return selectPoints([&](MapPoint pt) {
-        return !blocked[pt] && map.objectTypes[pt] == libsiedler2::OT_Empty
+        return !blocked[pt] && (map.objectTypes[pt] == libsiedler2::OT_Empty
+                               || isScenery(map.objectTypes[pt], map.objectInfos[pt]))
                && map.textureMap.all(pt, [](const TerrainDesc& terrain) { return terrain.isVital(); });
     }, map.size);
 }

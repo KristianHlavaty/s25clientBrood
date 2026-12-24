@@ -172,8 +172,11 @@ void Texturizer::addTextures(unsigned mountainLevel, unsigned coastline)
     applyCoastTexturing(coast, 1); // small for tiny rivers
 
     auto isRiver = [this](const MapPoint& pt) {
-        auto suroundedByWater = [this](const MapPoint& pt) { return this->textureMap_.all(pt, isWater); };
-        return !helpers::containsIf(this->textures_.getNeighbours(pt), suroundedByWater);
+        // Full-width river reaches above sea level still need narrow banks.
+        auto surroundedByWater = [this](const MapPoint& node) {
+            return z_[node] == seaLevel_ && textureMap_.all(node, isWater);
+        };
+        return !helpers::containsIf(this->textures_.getNeighbours(pt), surroundedByWater);
     };
     helpers::eraseIf(coast, isRiver);
 

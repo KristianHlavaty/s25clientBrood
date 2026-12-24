@@ -8,6 +8,7 @@
 #include "mapGenerator/Algorithms.h"
 #include "mapGenerator/Islands.h"
 #include "mapGenerator/TextureHelper.h"
+#include <algorithm>
 #include <queue>
 #include <set>
 
@@ -73,10 +74,24 @@ std::vector<std::vector<MapPoint>> findCoastlines(const Map& map, const std::vec
     return coasts;
 }
 
+namespace {
+bool hasUsableCoast(const Map& map, MapPoint harbor);
+} // namespace
+
 void placeHarbors(Map& map, const std::vector<River>& rivers, int coastSize, int nodesPerHarbor)
 {
-    const auto coasts = findCoastlines(map, rivers);
+    auto coasts = findCoastlines(map, rivers);
+    // Each harbor requires a sea search when the world loads. On very large
+    // maps spread a bounded budget across the longest eligible coasts.
+    const bool large = unsigned(map.size.x) * map.size.y > 512u * 512u;
+    if(large)
+        std::stable_sort(coasts.begin(), coasts.end(), [](const auto& a, const auto& b) { return a.size() > b.size(); });
     std::vector<MapPoint> harbors;
+    const unsigned maxPorts = unsigned(map.size.x) * map.size.y > 1024u * 1024u ? 64 : 128;
+    const auto eligible = std::count_if(coasts.begin(), coasts.end(), [&](const auto& c) {
+        return c.size() >= static_cast<unsigned>(coastSize);
+    });
+    unsigned remaining = std::min(maxPorts, static_cast<unsigned>(eligible));
     for(const std::vector<MapPoint>& coast : coasts)
     {
         if(coast.size() < static_cast<unsigned>(coastSize))
@@ -85,27 +100,45 @@ void placeHarbors(Map& map, const std::vector<River>& rivers, int coastSize, int
         }
 
         int numberOfHarborsForCoast = std::max(static_cast<int>(coast.size() / nodesPerHarbor), 1);
-        int maxDistance = map.size.x * map.size.y;
-
-        const auto distanceToHarbors = [&map, &harbors, maxDistance](const MapPoint& pt) {
-            const auto calcDistance = [pt, &map](const MapPoint& hp1, const MapPoint& hp2) {
-                return map.getTextures().calcDistance(hp1, pt) < map.getTextures().calcDistance(hp2, pt);
-            };
-            const auto closestHarbor = std::min_element(harbors.begin(), harbors.end(), calcDistance);
-            return closestHarbor == harbors.end() ? maxDistance : map.getTextures().calcDistance(pt, *closestHarbor);
-        };
-        const auto compareHarbors = [&distanceToHarbors](const MapPoint& p1, const MapPoint& p2) {
-            return distanceToHarbors(p1) < distanceToHarbors(p2);
-        };
-
-        for(int i = 0; i < numberOfHarborsForCoast; i++)
+        if(large)
         {
-            auto harbor = std::max_element(coast.begin(), coast.end(), compareHarbors);
-            if(harbor != coast.end())
+            if(!remaining)
+                break;
+            --remaining;
+            numberOfHarborsForCoast = std::min(numberOfHarborsForCoast, int(maxPorts - harbors.size() - remaining));
+        }
+        // A newly placed harbor can only decrease each candidate's nearest
+        // distance. Preserve the original first-in-coast tie break.
+        std::vector<unsigned> nearest(coast.size(), map.size.x * map.size.y);
+        const auto accountFor = [&](MapPoint harbor) {
+            for(size_t i = 0; i < coast.size(); ++i)
+                nearest[i] = std::min(nearest[i], unsigned(map.z.calcDistance(coast[i], harbor)));
+        };
+        for(const auto harbor : harbors)
+            accountFor(harbor);
+        for(int i = 0; i < numberOfHarborsForCoast && !nearest.empty(); ++i)
+        {
+            const auto best = std::max_element(nearest.begin(), nearest.end());
+            const auto harbor = coast[best - nearest.begin()];
+            harbors.push_back(harbor);
+            const auto previous = map.harbors.size();
+            placeHarborPosition(map, harbor);
+            if(large)
             {
-                harbors.push_back(*harbor);
-                placeHarborPosition(map, *harbor);
+                // A single flattened site can touch three distinct SWD
+                // markers. Keep just one navigable marker per landing.
+                MapPoint landing = MapPoint::invalid();
+                while(map.harbors.size() > previous)
+                {
+                    const auto& marker = map.harbors.back();
+                    if(marker.rsu && hasUsableCoast(map, marker.position))
+                        landing = marker.position;
+                    map.harbors.pop_back();
+                }
+                if(landing.isValid())
+                    map.harbors.emplace_back(true, landing);
             }
+            accountFor(harbor);
         }
     }
 }

@@ -71,6 +71,36 @@ BOOST_AUTO_TEST_CASE(Smooth_keeps_homogenous_map_unchanged)
     }
 }
 
+BOOST_AUTO_TEST_CASE(Smooth_matches_in_place_reference_on_both_row_parities_and_seams)
+{
+    for(const MapExtent size : {MapExtent(5, 8), MapExtent(32, 18), MapExtent(512, 16)})
+    {
+        for(const unsigned radius : {0u, 1u, 4u, 7u})
+        {
+            NodeMapBase<int> expected;
+            expected.resize(size);
+            RTTR_FOREACH_PT(MapPoint, size)
+                expected[pt] = (pt.x * 17 + pt.y * 43 + pt.x * pt.y) % 151;
+            auto actual = expected;
+            constexpr unsigned iterations = 3;
+            for(unsigned i = 0; i < iterations; ++i)
+            {
+                RTTR_FOREACH_PT(MapPoint, size)
+                {
+                    const auto neighbors = expected.getPointsInRadius(pt, radius);
+                    int sum = expected[pt];
+                    for(const auto neighbor : neighbors)
+                        sum += expected[neighbor];
+                    expected[pt] = static_cast<int>(std::round(static_cast<double>(sum) / (neighbors.size() + 1)));
+                }
+            }
+
+            smooth(iterations, radius, actual);
+            BOOST_CHECK_EQUAL_COLLECTIONS(actual.begin(), actual.end(), expected.begin(), expected.end());
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(Smooth_interpolates_values_around_peak)
 {
     NodeMapBase<int> nodes;

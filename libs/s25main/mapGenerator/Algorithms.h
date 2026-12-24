@@ -8,10 +8,13 @@
 #include "helpers/containerUtils.h"
 #include "mapGenerator/NodeMapUtilities.h"
 #include "world/NodeMapBase.h"
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <queue>
 #include <set>
 #include <stdexcept>
+#include <vector>
 
 namespace rttr::mapGenerator {
 
@@ -37,27 +40,41 @@ auto join(const T& container)
 template<typename T>
 void smooth(unsigned iterations, unsigned radius, NodeMapBase<T>& nodes)
 {
-    const MapExtent& size = nodes.getSize();
-    std::vector<std::vector<MapPoint>> neighbors(size.x * size.y);
+    if(!iterations || !radius)
+        return;
 
-    RTTR_FOREACH_PT(MapPoint, size)
-    {
-        neighbors[nodes.getIdx(pt)] = nodes.getPointsInRadius(pt, radius);
-    }
-
+    const auto size = nodes.getSize();
+    // Interior hexagons have just two layouts, one for each row parity.
+    // Reuse their linear offsets rather than allocating a vector for every node.
+    std::array<std::vector<int>, 2> offsets;
     for(unsigned i = 0; i < iterations; ++i)
     {
+        // Preserve the original in-place order so existing seeds stay reproducible.
         RTTR_FOREACH_PT(MapPoint, size)
         {
             int sum = static_cast<int>(nodes[pt]);
-            const auto& neighborPoints = neighbors[nodes.getIdx(pt)];
-
-            for(const MapPoint& p : neighborPoints)
+            std::size_t count = 1;
+            if(pt.x >= radius && pt.x + radius < size.x && pt.y >= radius && pt.y + radius < size.y)
             {
-                sum += static_cast<int>(nodes[p]);
+                const int center = static_cast<int>(nodes.getIdx(pt));
+                auto& row = offsets[pt.y % 2];
+                if(row.empty())
+                {
+                    for(const auto neighbor : nodes.getPointsInRadius(pt, radius))
+                        row.push_back(static_cast<int>(nodes.getIdx(neighbor)) - center);
+                }
+                for(const int offset : row)
+                    sum += static_cast<int>(nodes[static_cast<unsigned>(center + offset)]);
+                count += row.size();
+            } else
+            {
+                // At a seam, let the map handle wrapping, including narrow maps.
+                const auto neighbors = nodes.getPointsInRadius(pt, radius);
+                for(const auto neighbor : neighbors)
+                    sum += static_cast<int>(nodes[neighbor]);
+                count += neighbors.size();
             }
-
-            nodes[pt] = static_cast<T>(round(static_cast<double>(sum) / (neighborPoints.size() + 1)));
+            nodes[pt] = static_cast<T>(round(static_cast<double>(sum) / count));
         }
     }
 }

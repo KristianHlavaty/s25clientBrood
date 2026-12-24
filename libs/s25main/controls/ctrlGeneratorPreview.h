@@ -11,7 +11,7 @@ struct GeneratorLayers
 {
     enum Layer : unsigned
     {
-        Normal, Starts, Harbors, Gold, Iron, Coal, Granite, Fish, Water, Trees, Stones, Wildlife, Arable, Passes, Count
+        Normal, Starts, Harbors, Gold, Iron, Coal, Granite, Fish, Water, Trees, Stones, Wildlife, Arable, Passes, Scenery, Count
     };
 
     std::array<std::vector<MapPoint>, Count> points;

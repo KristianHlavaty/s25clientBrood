@@ -22,12 +22,15 @@
 #include "mapGenerator/Terrain.h"
 #include "libsiedler2/ArchivItem_Map.h"
 #include "s25util/colors.h"
+#include <initializer_list>
 #include <random>
 
 namespace {
 enum
 {
-    NameLabel, Name, SeedLabel, Seed, Preview, Status, Hint, Passes, Brood, Reroll, Save, RichnessLabel, Richness, FirstLayer
+    NameLabel, Name, SeedLabel, Seed, Preview, Status, Hint, Passes, Brood, Reroll, Save, RichnessLabel, Richness,
+    PatternLabel, Pattern, VariationLabel, Variation, ChallengeLabel, Challenge, ClearingLabel, Clearing, ChannelsLabel, Channels, SceneryLabel, Scenery, Cover,
+    DistanceLabel, Distance, FirstLayer
 };
 
 unsigned newSeed()
@@ -40,7 +43,8 @@ constexpr const char* tips[] = {
   "Scroll to zoom, drag to pan, double-click to reset", "Player starts before lobby rules", "Harbor points with sea access",
   "Gold deposits", "Iron deposits", "Coal deposits", "Underground granite", "Fish deposits",
   "Groundwater under default rules", "Trees and palms", "Surface stone piles", "Animal spawns before lobby rules",
-  "Open ground where a farmer can sow at map start", "Military sites need owned land and room for a flag"};
+  "Open ground where a farmer can sow at map start", "Military sites need owned land and room for a flag",
+  "Decorative objects on open ground and along the coast"};
 static_assert(std::size(tips) == ctrlGeneratorPreview::numLayers);
 } // namespace
 
@@ -59,22 +63,52 @@ ctrlMapWorkshop::ctrlMapWorkshop(iwMapGenerator& owner, unsigned id, std::shared
     defaultName = "World " + seed->getText();
     getCtrl<ctrlEdit>(Name)->setText(defaultName);
 
-    preview = addCtrl(std::make_unique<ctrlGeneratorPreview>(this, Preview, DrawPoint(270, 62), Extent(476, 344)));
-    addText(Status, DrawPoint(508, 412), "", COLOR_YELLOW, FontStyle::CENTER, NormalFont)->setMaxWidth(476);
+    preview = addCtrl(std::make_unique<ctrlGeneratorPreview>(this, Preview, DrawPoint(270, 88), Extent(476, 291)));
+    addText(Status, DrawPoint(508, 411), "", COLOR_YELLOW, FontStyle::CENTER, NormalFont)->setMaxWidth(476);
     for(unsigned i = 0; i < ctrlGeneratorPreview::numLayers; ++i)
     {
-        const DrawPoint pos(270 + (i % 7) * 68, 435 + (i / 7) * 29);
-        addTextButton(FirstLayer + i, pos, Extent(65, 25), grey, ctrlGeneratorPreview::layerName(i), SmallFont);
+        const unsigned row = i < 7 ? 0 : 1;
+        const unsigned width = row ? 60 : 68;
+        const DrawPoint pos(270 + (i - 7 * row) * width, 435 + row * 29);
+        addTextButton(FirstLayer + i, pos, Extent(width - 4, 25), grey, ctrlGeneratorPreview::layerName(i), SmallFont);
     }
     addText(Hint, DrawPoint(508, 499), "", COLOR_YELLOW, FontStyle::CENTER, NormalFont)->setMaxWidth(476);
-    addText(RichnessLabel, DrawPoint(20, 379), _("Ore yield:"), COLOR_YELLOW, FontStyle{}, NormalFont);
     const auto* granite = owner.getCtrl<ctrlProgress>(iwMapGenerator::ID_pgGraniteRatio);
-    auto* richness = addComboBox(Richness, DrawPoint(granite->getPos().x, 374), granite->getSize(), grey, NormalFont, 90);
-    richness->addItem(_("Mixed 1-7"));
-    richness->addItem(_("Low 1-3"));
-    richness->addItem(_("Rich 5-7"));
-    richness->addItem(_("Full 7"));
-    richness->setSelection(0);
+    const auto option = [&](unsigned label, unsigned id, int y, const char* title,
+                            std::initializer_list<const char*> choices, unsigned initial = 0) {
+        addText(label, DrawPoint(20, y + 5), title, COLOR_YELLOW, FontStyle{}, NormalFont);
+        auto* field = addComboBox(id, DrawPoint(granite->getPos().x, y), granite->getSize(), grey, NormalFont, 155);
+        for(const auto* choice : choices)
+            field->addItem(choice);
+        field->setSelection(initial);
+    };
+    option(PatternLabel, Pattern, 180, _("Terrain"),
+           {_("Classic"), _("Caldera"), _("Rift"), _("Archipelago"), _("Highlands"), _("Labyrinth"),
+            _("Delta"), _("Fjords"), _("Crown")});
+    option(VariationLabel, Variation, 205, _("Variation"),
+           {_("Smooth"), _("Gentle"), _("Natural"), _("Rugged"), _("Wild")}, 2);
+    option(ChallengeLabel, Challenge, 230, _("Challenge"),
+           {_("Normal"), _("Black Forest"), _("Stone Siege"), _("Mosaic")});
+    option(ClearingLabel, Clearing, 255, _("Clearing"),
+           {_("4 tiles"), _("5 tiles"), _("6 tiles"), _("7 tiles"), _("8 tiles"), _("9 tiles")}, 1);
+    option(RichnessLabel, Richness, 380, _("Ore yield:"), {_("Mixed 1-7"), _("Low 1-3"), _("Rich 5-7"), _("Full 7")});
+    addText(ChannelsLabel, DrawPoint(270, 65), _("River style"), COLOR_YELLOW, FontStyle{}, NormalFont);
+    auto* channels = addComboBox(Channels, DrawPoint(370, 60), Extent(132, 21), grey, NormalFont, 85);
+    for(const auto* name : {_("Classic"), _("Tributaries"), _("Braided")})
+        channels->addItem(name);
+    channels->setSelection(0);
+    addText(SceneryLabel, DrawPoint(515, 65), _("Scenery"), COLOR_YELLOW, FontStyle{}, NormalFont);
+    auto* scenery = addComboBox(Scenery, DrawPoint(614, 60), Extent(132, 21), grey, NormalFont, 85);
+    for(const auto* name : {_("Off"), _("Light"), _("Natural"), _("Dense")})
+        scenery->addItem(name);
+    scenery->setSelection(2);
+    addCheckBox(Cover, DrawPoint(270, 383), Extent(184, 22), grey, _("Mountain cover"), NormalFont)
+      ->setTooltip(_("Allow trees and stone piles on mining slopes. Clear obstacles to build mines."));
+    addText(DistanceLabel, DrawPoint(467, 388), _("Starting distance"), COLOR_YELLOW, FontStyle{}, NormalFont);
+    auto* distance = addComboBox(Distance, DrawPoint(614, 383), Extent(132, 22), grey, NormalFont, 85);
+    for(const auto* name : {_("Close"), _("Normal"), _("Distant"), _("Extreme")})
+        distance->addItem(name);
+    distance->setSelection(static_cast<unsigned>(rttr::mapGenerator::StartDistance::Normal));
     selectLayer(0);
     addCheckBox(Passes, DrawPoint(20, 475), Extent(230, 23), grey, _("Mountain passes"), NormalFont)
       ->setTooltip(_("Replace blocked peaks with walkable rock and clear outpost sites on wide ridges."));
@@ -96,17 +130,35 @@ void ctrlMapWorkshop::showStatus(const std::string& text, bool error)
     label->setTextColor(error ? COLOR_ORANGE : COLOR_YELLOW);
 }
 
+void ctrlMapWorkshop::updateOptions()
+{
+    const bool classic = getCtrl<ctrlComboBox>(Pattern)->getSelection().value() == 0;
+    const bool normal = getCtrl<ctrlComboBox>(Challenge)->getSelection().value() == 0;
+    getCtrl<ctrlComboBox>(Variation)->setVisible(!classic);
+    getCtrl<ctrlText>(VariationLabel)->setText(classic ? _("Variation: automatic") : _("Variation"));
+    getCtrl<ctrlComboBox>(Clearing)->setVisible(!normal);
+    getCtrl<ctrlText>(ClearingLabel)->setText(normal ? _("Clearing: automatic") : _("Clearing"));
+}
+
 void ctrlMapWorkshop::requestPreview()
 {
-    const bool landOnly = owner.readSettings().style == rttr::mapGenerator::MapStyle::Land;
+    updateOptions();
+    const auto settings = owner.readSettings();
+    const bool landOnly = settings.style == rttr::mapGenerator::MapStyle::Land;
+    const bool separateIslands = settings.style == rttr::mapGenerator::MapStyle::Water
+                                 && getCtrl<ctrlComboBox>(Pattern)->getSelection().value() == 0;
+    getCtrl<ctrlComboBox>(Distance)->setVisible(!separateIslands);
+    getCtrl<ctrlText>(DistanceLabel)->setText(separateIslands ? _("Starts: one per island") : _("Starting distance"));
     owner.getCtrl<ctrlComboBox>(iwMapGenerator::ID_cbIslands)->setVisible(!landOnly);
     owner.getCtrl<ctrlText>(iwMapGenerator::ID_txtIslands)->setText(
       landOnly ? _("Islands unavailable on land") : _("Islands"));
-    pending = std::chrono::steady_clock::now() + std::chrono::milliseconds(180);
+    const auto size = settings.size;
+    const bool giant = unsigned(size.x) * size.y > 512u * 512u;
+    pending = std::chrono::steady_clock::now() + std::chrono::milliseconds(giant ? 650 : 180);
     current.clear();
     preview->setVisible(false);
     getCtrl<ctrlButton>(Save)->setEnabled(false);
-    showStatus(_("Generating map..."));
+    showStatus(giant ? _("Generating large map. Allow extra time to load.") : _("Generating map..."));
 }
 
 void ctrlMapWorkshop::msgPaintBefore()
@@ -146,8 +198,19 @@ void ctrlMapWorkshop::msgPaintBefore()
             return;
         }
         auto settings = owner.readSettings();
+        settings.pattern = static_cast<rttr::mapGenerator::TerrainPattern>(getCtrl<ctrlComboBox>(Pattern)->getSelection().value());
+        settings.variation = getCtrl<ctrlComboBox>(Variation)->getSelection().value() * 25;
+        settings.challenge = static_cast<rttr::mapGenerator::MapChallenge>(getCtrl<ctrlComboBox>(Challenge)->getSelection().value());
+        settings.clearingRadius = getCtrl<ctrlComboBox>(Clearing)->getSelection().value() + 4;
         settings.oreRichness = static_cast<rttr::mapGenerator::OreRichness>(
           getCtrl<ctrlComboBox>(Richness)->getSelection().value());
+        settings.riverStyle = static_cast<rttr::mapGenerator::RiverStyle>(getCtrl<ctrlComboBox>(Channels)->getSelection().value());
+        constexpr unsigned densities[] = {0, 30, 60, 100};
+        settings.scenery = densities[getCtrl<ctrlComboBox>(Scenery)->getSelection().value()];
+        if(getCtrl<ctrlComboBox>(Distance)->isVisible())
+            settings.startDistance =
+              static_cast<rttr::mapGenerator::StartDistance>(getCtrl<ctrlComboBox>(Distance)->getSelection().value());
+        settings.mountainCover = getCtrl<ctrlCheck>(Cover)->isChecked();
         settings.mountainPasses = getCtrl<ctrlCheck>(Passes)->isChecked();
         // Capture owned data only. The future joins on destruction, even if the dialog closes mid-generation.
         job = std::async(std::launch::async, [settings, seed, data = world] {
@@ -166,7 +229,7 @@ void ctrlMapWorkshop::msgPaintBefore()
 
 void ctrlMapWorkshop::msgCheckboxChange(unsigned id, bool checked)
 {
-    if(id == Passes)
+    if(id == Passes || id == Cover)
         requestPreview();
     else if(id == Brood && preview->isVisible())
         preview->setBroodEnvironment(checked);
@@ -188,7 +251,8 @@ void ctrlMapWorkshop::msgEditChange(unsigned id)
 
 void ctrlMapWorkshop::msgComboSelectItem(unsigned id, unsigned)
 {
-    if(id == Richness)
+    if(id == Richness || id == Pattern || id == Variation || id == Challenge || id == Clearing || id == Channels
+       || id == Scenery || id == Distance)
         requestPreview();
 }
 

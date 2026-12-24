@@ -117,6 +117,87 @@ BOOST_AUTO_TEST_CASE(AddObjects_adds_objects_to_the_map)
     BOOST_TEST(objectsAfter > objectsBefore);
 }
 
+BOOST_AUTO_TEST_CASE(Mountain_cover_respects_the_switch)
+{
+    for(const auto challenge : {MapChallenge::Normal, MapChallenge::BlackForest, MapChallenge::StoneSiege})
+    {
+        for(const bool cover : {false, true})
+        {
+            auto region = createMap(MapExtent(32, 32));
+            region.getTextures().resize(region.size, TexturePair(region.textureMap.find(isMinableMountain)));
+            RandomUtility rnd(13);
+            MapSettings settings;
+            settings.mountainCover = cover;
+            settings.challenge = challenge;
+            settings.stonePiles = 100;
+            addObjects(region, rnd, settings);
+            const auto count = std::count_if(region.objectTypes.begin(), region.objectTypes.end(),
+                                             [](uint8_t type) { return type != OT_Empty; });
+            BOOST_TEST((count > 0) == cover);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(Challenges_preserve_clearings_mines_and_accessible_wildlife)
+{
+    for(const auto challenge : {MapChallenge::BlackForest, MapChallenge::StoneSiege, MapChallenge::Mosaic})
+    {
+        auto region = createMap(MapExtent(96, 80));
+        region.getTextures().resize(region.size, TexturePair(region.textureMap.find(isBuildableLand)));
+        const MapPoint hq(1, 1), harbor(43, 35), pass(64, 15), mine(27, 21);
+        region.hqPositions.push_back(hq);
+        region.harbors.emplace_back(true, harbor);
+        region.mountainPasses.push_back(pass);
+        region.textureMap.set(mine, region.textureMap.find(isMinableMountain));
+
+        RandomUtility rnd(317);
+        MapSettings settings;
+        settings.challenge = challenge;
+        settings.mountainCover = false;
+        settings.clearingRadius = 7;
+        addObjects(region, rnd, settings);
+        addAnimals(region, rnd, true);
+
+        const auto empty = [&](MapPoint pt) { return region.objectTypes[pt] == OT_Empty; };
+        for(const auto pt : region.z.getPointsInRadiusWithCenter(hq, 7))
+            BOOST_CHECK(empty(pt));
+        for(const auto pt : region.z.getPointsInRadiusWithCenter(harbor, 5))
+            BOOST_CHECK(empty(pt));
+        for(const auto pt : region.z.getPointsInRadiusWithCenter(pass, 2))
+            BOOST_CHECK(empty(pt));
+        BOOST_CHECK(empty(mine));
+
+        unsigned trees = 0, stones = 0;
+        RTTR_FOREACH_PT(MapPoint, region.size)
+        {
+            if(region.animals[pt] != Animal::None)
+            {
+                BOOST_CHECK(empty(pt));
+                BOOST_CHECK(helpers::containsIf(region.z.getNeighbours(pt), empty));
+            }
+            const auto type = region.objectTypes[pt];
+            if(type == OT_Stone1 || type == OT_Stone2)
+                ++stones;
+            else if(!empty(pt))
+            {
+                ++trees;
+                const auto info = region.objectInfos[pt];
+                BOOST_CHECK(type != OT_Palm || info < OI_Tree1_Begin || info > OI_Tree1_End);
+            }
+        }
+        if(challenge == MapChallenge::BlackForest)
+            BOOST_TEST(trees > 5000u);
+        else if(challenge == MapChallenge::StoneSiege)
+            BOOST_TEST(stones > 4000u);
+        else
+        {
+            BOOST_TEST(trees > 300u);
+            BOOST_TEST(stones > 300u);
+            BOOST_TEST(trees + stones < 5000u);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(AddResources_updates_resources_according_to_textures)
 {
     RandomUtility rnd(0);

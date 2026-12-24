@@ -2,6 +2,7 @@
 
 #include "ctrlGeneratorPreview.h"
 #include "CollisionDetection.h"
+#include "mapGenerator/Scenery.h"
 #include "driver/MouseCoords.h"
 #include "Loader.h"
 #include "ogl/glFont.h"
@@ -37,8 +38,8 @@ struct LayerStyle
 constexpr LayerStyle styles[] = {
   {"Normal", 0},          {"Starts", COLOR_WHITE},    {"Harbors", 0xFF62FFFF}, {"Gold", 0xFFFFDE32},
   {"Iron", 0xFFFF9155},   {"Coal", 0xFFD8B6FF},   {"Granite", 0xFFF9EADB}, {"Fish", 0xFF55FFFF},
-  {"Water", 0xFF64BFFF},  {"Trees", 0xFF9AFF54},  {"Stones", 0xFFFFFBE2},  {"Wildlife", 0xFFFF94BE},
-  {"Arable", 0xFFB3ED53}, {"Passes", COLOR_WHITE}};
+  {"Water", 0xFF64BFFF},  {"Trees", 0xFF9AFF54},  {"Stones", 0xFFFFFBE2},  {"Fauna", 0xFFFF94BE},
+  {"Arable", 0xFFB3ED53}, {"Passes", COLOR_WHITE}, {"Scenery", 0xFFFFB868}};
 static_assert(std::size(styles) == Layers::Count);
 } // namespace
 
@@ -61,6 +62,7 @@ GeneratorLayers::GeneratorLayers(const libsiedler2::ArchivItem_Map& map, const s
     // The generator already checked coastal access. Raw triangle flags also include unusable sites.
     points[Harbors] = usableHarbors;
     const auto& objects = map.getLayer(MapLayer::ObjectType);
+    const auto& indices = map.getLayer(MapLayer::ObjectIndex);
     const auto& resources = map.getLayer(MapLayer::Resources);
     amounts.resize(resources.size());
     const auto& animals = map.getLayer(MapLayer::Animals);
@@ -75,6 +77,8 @@ GeneratorLayers::GeneratorLayers(const libsiedler2::ArchivItem_Map& map, const s
             points[Trees].push_back(pt);
         else if(obj == libsiedler2::OT_Stone1 || obj == libsiedler2::OT_Stone2)
             points[Stones].push_back(pt);
+        else if(rttr::mapGenerator::isScenery(obj, indices[i]))
+            points[Scenery].push_back(pt);
 
         const auto deposit = resourceLayer(resources[i]);
         if(isOre(deposit))
@@ -149,7 +153,7 @@ bool ctrlGeneratorPreview::zoomAt(DrawPoint cursor, unsigned factor)
     if(!isPointInRect(cursor, area) || !mapSize.x || !mapSize.y)
         return false;
     dragging = false;
-    zoom = std::clamp(factor, 1u, 8u);
+    zoom = std::clamp(factor, 1u, std::max(mapSize.x, mapSize.y) > 512 ? 32u : 8u);
     const Extent next(mapSize.x * 2 / zoom, mapSize.y / zoom);
     const auto delta = DrawPoint(view.getSize()) - DrawPoint(next);
     const auto offset = (cursor - area.getOrigin()) * delta / DrawPoint(area.getSize());

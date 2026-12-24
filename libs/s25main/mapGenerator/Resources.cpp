@@ -9,6 +9,7 @@
 #include "mapGenerator/Algorithms.h"
 #include "mapGenerator/Terrain.h"
 #include "mapGenerator/TextureHelper.h"
+#include <algorithm>
 
 namespace rttr::mapGenerator {
 
@@ -46,8 +47,117 @@ std::vector<Tree> createTrees(const TextureMap& textures)
     throw std::invalid_argument("invalid landscape type");
 }
 
+namespace {
+// Interpolate a coarse, wrapped grid so districts flow across both map seams.
+// Only the small grid of control points needs storage, even for large maps.
+class Districts
+{
+    const MapExtent size;
+    const unsigned cols, rows;
+    std::vector<int> values;
+
+public:
+    Districts(MapExtent size, RandomUtility& rnd)
+        : size(size), cols(std::max(3u, size.x / 16u)), rows(std::max(3u, size.y / 16u)), values(cols * rows)
+    {
+        for(auto& value : values)
+            value = rnd.randomValue(-100, 100);
+    }
+
+    int sample(MapPoint pt) const
+    {
+        const int x = pt.x * cols, y = pt.y * rows;
+        const int width = size.x, height = size.y;
+        const unsigned col = x / width, row = y / height;
+        const auto across = [&](unsigned r) {
+            const int a = values[r * cols + col], b = values[r * cols + (col + 1) % cols];
+            return a + (b - a) * (x % width) / width;
+        };
+        const int upper = across(row), lower = across((row + 1) % rows);
+        return upper + (lower - upper) * (y % height) / height;
+    }
+};
+
+struct Cover
+{
+    int trees;
+    int stones;
+};
+
+Cover challengeCover(const MapSettings& settings, int district)
+{
+    const int trees = settings.trees, stones = settings.stonePiles;
+    // Keep an obstacle belt even with the default low stone slider. In
+    // Mosaic, the extremes are quarry and woodland, with open ground between.
+    switch(settings.challenge)
+    {
+        case MapChallenge::BlackForest: return {80 + trees / 5 + district / 8, stones};
+        case MapChallenge::StoneSiege: return {trees / 4, 68 + stones * 32 / 100 + district / 6};
+        case MapChallenge::Mosaic:
+            if(district < -20)
+                return {trees / 6, stones ? 40 + stones / 2 : 0};
+            if(district > 15)
+                return {trees ? 45 + trees / 2 : 0, stones / 4};
+            return {trees / 8, stones / 5};
+        case MapChallenge::Normal: break;
+    }
+    return {};
+}
+
+void addChallengeObjects(Map& map, RandomUtility& rnd, const MapSettings& settings)
+{
+    NodeMapBase<uint8_t> reserved;
+    reserved.resize(map.size, 0);
+    const auto reserve = [&](MapPoint center, unsigned radius) {
+        for(const auto pt : map.z.getPointsInRadiusWithCenter(center, radius))
+            reserved[pt] = 1;
+    };
+    for(const auto hq : map.hqPositions)
+        reserve(hq, std::clamp(settings.clearingRadius, 4u, 9u));
+    for(const auto& harbor : map.harbors)
+        reserve(harbor.position, 5);
+    for(const auto site : map.mountainPasses)
+        reserve(site, 2);
+
+    auto trees = createTrees(map.textureMap);
+    // A pineapple (tree 5) cannot be cleared by a woodcutter.
+    trees.erase(std::remove_if(trees.begin(), trees.end(), [](const Tree& tree) {
+        return tree.type == libsiedler2::OT_Palm && tree.index == libsiedler2::OI_Tree1_Begin;
+    }), trees.end());
+
+    const Districts districts(map.size, rnd);
+    RTTR_FOREACH_PT(MapPoint, map.size)
+    {
+        if(reserved[pt] || !map.textureMap.all(pt, [&](const TerrainDesc& t) {
+               return (isLand(t) && t.is(ETerrain::Walkable)) || (settings.mountainCover && isMinableMountain(t));
+           }))
+            continue;
+
+        const auto cover = challengeCover(settings, districts.sample(pt));
+        const int roll = rnd.randomValue(1, 100);
+        // Give the primary obstacle priority. The secondary uses a share
+        // of the remaining gaps, so it cannot replace the challenge.
+        const bool forest = settings.challenge == MapChallenge::BlackForest;
+        const bool stone = forest ? (roll > cover.trees && rnd.byChance(cover.stones)) : roll <= cover.stones;
+        if(stone)
+        {
+            map.objectTypes[pt] = rnd.byChance(50) ? libsiedler2::OT_Stone1 : libsiedler2::OT_Stone2;
+            map.objectInfos[pt] = rnd.randomValue(1, 6);
+        } else if(forest ? roll <= cover.trees : rnd.byChance(cover.trees))
+        {
+            const auto tree = rnd.randomItem(trees);
+            map.objectTypes[pt] = tree.type;
+            map.objectInfos[pt] = tree.index + rnd.randomValue(0, 7);
+        }
+    }
+}
+} // namespace
+
 void addObjects(Map& map, RandomUtility& rnd, const MapSettings& settings)
 {
+    if(settings.challenge != MapChallenge::Normal)
+        return addChallengeObjects(map, rnd, settings);
+
     std::set<MapPoint, MapPointLess> excludedArea;
     NodeMapBase<unsigned> probabilities;
     probabilities.resize(map.size, 0u);
@@ -55,21 +165,18 @@ void addObjects(Map& map, RandomUtility& rnd, const MapSettings& settings)
     // Do not allow to place trees/stone piles nearby head quarters or
     // harbor positions to avoid inaccessible harbors or invalid player positions.
 
-    const auto harborOrHeadquarter = [&map](const MapPoint& pt) {
-        return helpers::contains(map.hqPositions, pt)
-               || helpers::containsIf(map.harbors, [pt](const Triangle& tr) { return tr.position == pt; });
+    const auto protect = [&](MapPoint center) {
+        const auto area = map.z.getPointsInRadiusWithCenter(center, 5);
+        excludedArea.insert(area.begin(), area.end());
     };
-
+    for(const auto pt : map.hqPositions)
+        protect(pt);
+    for(const auto& harbor : map.harbors)
+        protect(harbor.position);
     RTTR_FOREACH_PT(MapPoint, map.size)
     {
-        if(harborOrHeadquarter(pt))
-        {
-            auto suroundingArea = map.getTextures().getPointsInRadiusWithCenter(pt, 5);
-            excludedArea.insert(suroundingArea.begin(), suroundingArea.end());
-        } else if(map.textureMap.any(pt, isSnowOrLava))
-        {
+        if(map.textureMap.any(pt, isSnowOrLava))
             excludedArea.insert(pt);
-        }
     }
 
     for(const MapPoint site : map.mountainPasses)
@@ -146,6 +253,8 @@ void addObjects(Map& map, RandomUtility& rnd, const MapSettings& settings)
 
     RTTR_FOREACH_PT(MapPoint, map.size)
     {
+        if(!settings.mountainCover && mountainDistance[pt] == 0)
+            continue;
         const bool canPlaceStonePile = waterDistance[pt] > 0 && distanceToExcludedArea[pt] > 0;
         if(canPlaceStonePile && rnd.byChance(settings.stonePiles))
         {
@@ -284,7 +393,7 @@ void removeUnusableDeposits(Map& map)
     }
 }
 
-void addAnimals(Map& map, RandomUtility& rnd)
+void addAnimals(Map& map, RandomUtility& rnd, bool requireOpenGround)
 {
     std::vector<libsiedler2::Animal> landAnimals{libsiedler2::Animal::Rabbit, libsiedler2::Animal::Fox,
                                                  libsiedler2::Animal::Stag, libsiedler2::Animal::Deer,
@@ -299,6 +408,14 @@ void addAnimals(Map& map, RandomUtility& rnd)
                 map.animals[pt] = libsiedler2::Animal::Duck;
             } else if(textures.all(pt, isLand))
             {
+                if(requireOpenGround)
+                {
+                    const auto open = [&](MapPoint p) {
+                        return map.objectTypes[p] == libsiedler2::OT_Empty && textures.all(p, isBuildableLand);
+                    };
+                    if(!open(pt) || !helpers::containsIf(map.z.getNeighbours(pt), open))
+                        continue;
+                }
                 map.animals[pt] = rnd.randomItem(landAnimals);
             }
         }

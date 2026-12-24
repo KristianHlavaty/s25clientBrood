@@ -40,6 +40,7 @@ BOOST_AUTO_TEST_CASE(GeneratedMapPreviewMatchesLoadedWorld)
                 settings.type = DescIdx<LandscapeDesc>(landscape);
                 settings.style = MapStyle::Mixed;
                 settings.mountainPasses = true;
+                settings.scenery = 60;
                 RandomUtility rnd(seed);
                 auto map = generateRandomMap(rnd, description, settings);
                 removeUnusableDeposits(map);
@@ -107,6 +108,43 @@ BOOST_AUTO_TEST_CASE(GeneratedMapPreviewMatchesLoadedWorld)
                     BOOST_CHECK_MESSAGE(world.getNO(pt)->getType() == NodalObjectType::Buildingsite, "Rejected at " << pt);
                 }
             }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(GeneratedMapChallengeStartsSupportIndustry)
+{
+    using namespace rttr::mapGenerator;
+    rttr::test::TmpFolder tmp;
+    WorldDescription description;
+    loadGameData(description);
+    MapSettings settings;
+    settings.numPlayers = 8;
+    settings.clearingRadius = 4;
+    for(const auto pattern : {TerrainPattern::Caldera, TerrainPattern::Rift, TerrainPattern::Archipelago,
+                              TerrainPattern::Highlands, TerrainPattern::Labyrinth})
+    {
+        settings.pattern = pattern;
+        settings.size = pattern == TerrainPattern::Archipelago ? MapExtent(512, 512) : MapExtent(128, 128);
+        settings.challenge = pattern == TerrainPattern::Highlands ? MapChallenge::StoneSiege : MapChallenge::BlackForest;
+        RandomUtility rnd(43137833);
+        const auto map = generateRandomMap(rnd, description, settings);
+        const auto path = saveGeneratedMap(tmp.get(), map.createArchiv(), "Expansion");
+        WorldFixtureBase fixture(settings.numPlayers);
+        fixture.ggs.randomStartPosition = false;
+        auto& world = fixture.world;
+        MapLoader loader(world);
+        BOOST_REQUIRE(loader.load(path));
+        BOOST_TEST(world.getNumHarborPoints() == getUsableHarbors(map).size());
+        for(unsigned char player = 0; player < settings.numPlayers; ++player)
+        {
+            const auto hq = world.getPlayer(player).getHQPos();
+            BOOST_TEST(hq == map.hqPositions[player]);
+            unsigned plots = 0;
+            for(const auto pt : map.z.getPointsInRadius(hq, settings.clearingRadius))
+                if(world.getBQ(pt, player) >= BuildingQuality::Hut)
+                    ++plots;
+            BOOST_CHECK_MESSAGE(plots >= 2, "Insufficient worker plots at " << hq << " on pattern " << unsigned(pattern));
         }
     }
 }

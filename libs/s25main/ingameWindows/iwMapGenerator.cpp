@@ -57,11 +57,12 @@ iwMapGenerator::iwMapGenerator(MapSettings& settings, SavedCallback onSaved)
     curPos.y += 30;
     addText(ID_txtMapSize, curPos, _("Size"), COLOR_YELLOW, FontStyle{}, NormalFont);
     auto* cbSizeX =
-      addComboBox(ID_cbMapSizeX, curPos + DrawPoint(100, -5), Extent(50, 20), TextureColor::Grey, NormalFont, 200);
-    addText(ID_txtMapSizeX, curPos + DrawPoint(160, 5), "x", COLOR_YELLOW, FontStyle::VCENTER, NormalFont);
+      addComboBox(ID_cbMapSizeX, curPos + DrawPoint(83, -5), Extent(64, 20), TextureColor::Grey, NormalFont, 300);
+    addText(ID_txtMapSizeX, curPos + DrawPoint(156, 5), "x", COLOR_YELLOW, FontStyle::VCENTER, NormalFont);
     auto* cbSizeY =
-      addComboBox(ID_cbMapSizeY, curPos + DrawPoint(180, -5), Extent(50, 20), TextureColor::Grey, NormalFont, 200);
-    for(unsigned size = 32; size <= 320; size += 32)
+      addComboBox(ID_cbMapSizeY, curPos + DrawPoint(166, -5), Extent(64, 20), TextureColor::Grey, NormalFont, 300);
+    for(const unsigned size : {32u, 64u, 96u, 128u, 160u, 192u, 224u, 256u, 288u, 320u, 384u, 448u, 512u,
+                               640u, 768u, 1024u, 1536u, 2048u})
     {
         const auto strSize = s25util::toStringClassic(size);
         cbSizeX->addItem(strSize);
@@ -143,14 +144,31 @@ void iwMapGenerator::toggleWorkshop()
     if(!workshop)
         workshop = addCtrl(std::make_unique<ctrlMapWorkshop>(*this, ID_workshop, world));
 
-    // Fit the V2 richness selector between the ore mix and surface controls.
+    // V2 uses one row per setting. Keep the original layout when returning to V1.
+    const auto place = [this, open](unsigned label, unsigned combo, int row, int originalY, const char* text) {
+        auto* caption = this->getCtrl<ctrlText>(label);
+        auto* field = this->getCtrl<ctrlComboBox>(combo);
+        caption->setPos(DrawPoint(20, open ? row + 5 : originalY));
+        caption->setText(text);
+        field->setPos(open ? DrawPoint(120, row) : DrawPoint(20, originalY + 20));
+        field->resize(Extent(open ? 130 : 230, 20));
+    };
+    place(ID_txtLandscape, ID_cbMapType, 105, 120, _("Landscape"));
+    place(ID_txtMountainDist, ID_cbMountainDist, 130, 170, open ? _("HQ to mines") : _("HQ distance to mountain"));
+    place(ID_txtIslands, ID_cbIslands, 155, 220, _("Islands"));
+    const int sizeY = open ? 80 : 85;
+    getCtrl<ctrlText>(ID_txtMapSize)->setPos(DrawPoint(20, sizeY + 5));
+    getCtrl<ctrlText>(ID_txtMapSizeX)->setPos(DrawPoint(176, sizeY + 10));
+    getCtrl<ctrlComboBox>(ID_cbMapSizeX)->setPos(DrawPoint(103, sizeY));
+    getCtrl<ctrlComboBox>(ID_cbMapSizeY)->setPos(DrawPoint(186, sizeY));
+
     constexpr unsigned labels[] = {ID_txtGold, ID_txtIron, ID_txtCoal, ID_txtGranite, ID_txtRivers, ID_txtTrees,
                                    ID_txtStonePiles};
     constexpr unsigned bars[] = {ID_pgGoldRatio, ID_pgIronRatio, ID_pgCoalRatio, ID_pgGraniteRatio, ID_pgRivers,
                                  ID_pgTrees, ID_pgStonePiles};
     for(int i = 0; i < 7; ++i)
     {
-        const int y = 270 + (open ? (i + (i >= 4)) * 26 : i * 30);
+        const int y = open ? 280 + (i + (i >= 4)) * 25 : 270 + i * 30;
         getCtrl<ctrlText>(labels[i])->setPos(DrawPoint(20, y + 5));
         getCtrl<ctrlProgress>(bars[i])->setPos(DrawPoint(120, y));
     }
