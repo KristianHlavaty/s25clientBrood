@@ -102,6 +102,7 @@ private:
 public:
     fowGranite(GraniteType type, unsigned char state);
     fowGranite(SerializedGameData& sgd);
+    void drawAt(DrawPoint drawPt, MapPoint pos) const;
     void serialize(SerializedGameData& sgd) const override;
     void draw(DrawPoint drawPt) const override;
     FoW_Type getType() const override { return FoW_Type::Granite; }

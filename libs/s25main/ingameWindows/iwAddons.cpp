@@ -14,10 +14,14 @@
 #include "controls/ctrlScrollBar.h"
 #include "helpers/containerUtils.h"
 #include "iwAddonPresets.h"
+#include "iwEnvironment.h"
 #include "iwWildlife.h"
+#include "gameData/EnvironmentStyle.h"
+#include "gameData/Wildlife.h"
 #include "gameData/const_gui_ids.h"
 #include "s25util/colors.h"
 #include <bitset>
+#include <functional>
 #include <utility>
 
 namespace {
@@ -93,7 +97,12 @@ iwAddons::iwAddons(GlobalGameSettings& ggs, Window* parent, AddonChangeAllowed p
         const unsigned id = ID_grpAddonsStart + i;
         const Addon& addon = assertNonNull(ggs.getAddon(i));
         addonGuis_.emplace_back(addon.createGui(*addGroup(id), isReadOnly(addon.getId())));
-        addonGuis_.back()->setStatus(ggs.getSelection(addon.getId()));
+        auto& gui = *addonGuis_.back();
+        gui.setStatus(ggs.getSelection(addon.getId()));
+        if(addon.getId() == AddonId::BROOD_GRAPHICS)
+            environmentGui_ = &gui;
+        else if(addon.getId() == AddonId::MORE_ANIMALS)
+            spawnRateGui_ = &gui;
     }
 
     optiongroup->setSelection(static_cast<unsigned>(AddonGroup::All), true);
@@ -104,17 +113,12 @@ iwAddons::~iwAddons() = default;
 void iwAddons::enableWildlife(unsigned landscapeSet, bool editable)
 {
     landscapeSet_ = landscapeSet;
+    if(environmentGui_)
+        environmentGui_->setStatus(environment::resolve(environmentGui_->getStatus(), landscapeSet));
     editWildlife_ = editable && policy_ == AddonChangeAllowed::All;
     extraWildlifeMask_ = ggs.extraWildlifeMask;
     wildlifeMask_ = ggs.wildlifeMask;
     rareLandBears_ = ggs.rareLandBears;
-    for(const auto& gui : addonGuis_)
-    {
-        if(gui->getAddon().getId() == AddonId::BROOD_GRAPHICS)
-            environmentGui_ = gui.get();
-        else if(gui->getAddon().getId() == AddonId::MORE_ANIMALS)
-            spawnRateGui_ = gui.get();
-    }
     // Match GlobalGameSettings::registerAddon, which sorts the translated names.
     const std::string label = _("Wildlife selection");
     wildlifeIndex_ = 0;
@@ -137,7 +141,8 @@ void iwAddons::updateWildlifeButton()
         status = _("None");
     else if(wildlifeMask_ || rareLandBears_ || extraWildlifeMask_)
     {
-        const auto count = std::bitset<32>(wildlifeMask_.value_or(255)).count() + std::bitset<10>(extraWildlifeMask_).count();
+        const auto count = std::bitset<8 * wildlife::setCount>(wildlifeMask_.value_or(255)).count()
+                           + std::bitset<10>(extraWildlifeMask_).count();
         status = std::string(_("Custom")) + " (" + std::to_string(count) + ")";
     }
     button->setText(std::string(editWildlife_ ? _("Configure") : _("View")) + " - " + status);
@@ -147,21 +152,31 @@ void iwAddons::updateWildlifeButton()
 void iwAddons::msgPaintBefore()
 {
     IngameWindow::msgPaintBefore();
-    if(!landscapeSet_)
-        return;
     if(policy_ == AddonChangeAllowed::None)
     {
+        // Also catches host changes received while a message covered the gallery.
+        if(auto* gallery = dynamic_cast<iwEnvironment*>(WINDOWMANAGER.getTopMostWindow()))
+            gallery->refresh(ggs.getSelection(AddonId::BROOD_GRAPHICS));
         for(auto* gui : {environmentGui_, spawnRateGui_})
         {
             if(!gui)
                 continue;
-            const auto value = ggs.getSelection(gui->getAddon().getId());
+            auto value = ggs.getSelection(gui->getAddon().getId());
+            if(gui == environmentGui_)
+                value = environment::resolve(value, landscapeSet_.value_or(0u));
             if(gui->getStatus() != value)
                 gui->setStatus(value);
         }
     }
-    if(!editWildlife_ && (wildlifeMask_ != ggs.wildlifeMask || rareLandBears_ != ggs.rareLandBears
-                          || extraWildlifeMask_ != ggs.extraWildlifeMask))
+    if(landscapeSet_ && !editWildlife_)
+    {
+        // Refresh on reveal as well, even when a message covered the picker during the host's change.
+        if(auto* picker = dynamic_cast<iwWildlife*>(WINDOWMANAGER.getTopMostWindow()))
+            picker->sync(ggs.wildlifeMask, wildlife::defaultSet(ggs.getSelection(AddonId::BROOD_GRAPHICS), *landscapeSet_),
+                         ggs.rareLandBears, ggs.extraWildlifeMask);
+    }
+    if(landscapeSet_ && !editWildlife_ && (wildlifeMask_ != ggs.wildlifeMask || rareLandBears_ != ggs.rareLandBears
+                                           || extraWildlifeMask_ != ggs.extraWildlifeMask))
     {
         extraWildlifeMask_ = ggs.extraWildlifeMask;
         wildlifeMask_ = ggs.wildlifeMask;
@@ -172,12 +187,23 @@ void iwAddons::msgPaintBefore()
 
 void iwAddons::msgGroupButtonClick(unsigned group_id, unsigned ctrl_id)
 {
-    if(group_id != ID_grpWildlife || ctrl_id != 2 || !landscapeSet_ || shouldBeClosed())
+    if(ctrl_id != 2 || shouldBeClosed())
         return;
 
-    const bool brood = environmentGui_ && !isReadOnly(AddonId::BROOD_GRAPHICS)
-                         ? environmentGui_->getStatus() != 0
-                         : ggs.isEnabled(AddonId::BROOD_GRAPHICS);
+    const auto style = environmentGui_ && !isReadOnly(AddonId::BROOD_GRAPHICS)
+                         ? environmentGui_->getStatus()
+                         : ggs.getSelection(AddonId::BROOD_GRAPHICS);
+
+    if(environmentGui_ && group_id == environmentGui_->getWindow().getID())
+    {
+        std::function<void(unsigned)> apply;
+        if(!isReadOnly(AddonId::BROOD_GRAPHICS))
+            apply = [this](unsigned selected) { environmentGui_->setStatus(selected); };
+        WINDOWMANAGER.show(std::make_unique<iwEnvironment>(landscapeSet_.value_or(0u), style, std::move(apply)));
+        return;
+    }
+    if(group_id != ID_grpWildlife || !landscapeSet_)
+        return;
 
     iwWildlife::Apply apply;
     if(editWildlife_)
@@ -189,7 +215,8 @@ void iwAddons::msgGroupButtonClick(unsigned group_id, unsigned ctrl_id)
             updateWildlifeButton();
         };
     }
-    WINDOWMANAGER.show(std::make_unique<iwWildlife>(wildlifeMask_, brood ? *landscapeSet_ : 0u, rareLandBears_,
+    const auto wildlifeSet = wildlife::defaultSet(style, *landscapeSet_);
+    WINDOWMANAGER.show(std::make_unique<iwWildlife>(wildlifeMask_, wildlifeSet, rareLandBears_,
                                                    extraWildlifeMask_, std::move(apply)));
 }
 
@@ -198,6 +225,7 @@ void iwAddons::close()
     // Close an open save/load preset window: the load window holds a callback into this window,
     // so it must not outlive it
     WINDOWMANAGER.close(CGI_ADDON_PRESETS);
+    WINDOWMANAGER.close(CGI_ENVIRONMENT);
     if(landscapeSet_)
         WINDOWMANAGER.close(CGI_WILDLIFE);
     IngameWindow::close();
@@ -315,7 +343,8 @@ void iwAddons::applyAddonStates(const std::map<unsigned, unsigned>& states)
             const auto it = states.find(static_cast<unsigned>(addon.getId()));
             const unsigned rawStatus = (it != states.end()) ? it->second : addon.getDefaultStatus();
             const unsigned status = (rawStatus < addon.getNumOptions()) ? rawStatus : addon.getDefaultStatus();
-            gui->setStatus(status);
+            gui->setStatus(gui.get() == environmentGui_ ? environment::resolve(status, landscapeSet_.value_or(0u))
+                                                       : status);
         }
     }
 }

@@ -4,8 +4,9 @@
 
 #pragma once
 
+#include "BroodMinimap.h"
 #include "Minimap.h"
-#include <map>
+#include <array>
 
 namespace libsiedler2 {
 class ArchivItem_Map;
@@ -14,9 +15,13 @@ class ArchivItem_Map;
 class PreviewMinimap : public Minimap
 {
     std::vector<unsigned char> objects, terrain1, terrain2, shadows;
-    std::map<uint8_t, uint32_t> terrain2Clr, broodColors;
-    bool broodEnabled = false;
-    unsigned broodTree = 0, broodGranite = 0;
+    struct Colors
+    {
+        broodMinimap::Palette palette;
+        std::array<unsigned, 64> terrain{}; // SWD terrain ID occupies the low six bits
+    };
+    std::array<Colors, environment::count> colors{};
+    unsigned style = environment::classic;
 
 public:
     explicit PreviewMinimap(const libsiedler2::ArchivItem_Map* s2map);
@@ -27,7 +32,7 @@ public:
         map.setInterpolateTexture(true);
         map.draw(destination, source);
     }
-    void setBroodEnvironment(bool enabled);
+    void setBroodEnvironment(unsigned requestedStyle);
     void setMap(const libsiedler2::ArchivItem_Map& s2map);
 
 protected:

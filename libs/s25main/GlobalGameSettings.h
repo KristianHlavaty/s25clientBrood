@@ -38,8 +38,9 @@ public:
     bool randomStartPosition;
 
     /// Per-match override. An absent value follows the environment, zero disables wildlife.
-    /// Each byte selects species by enum index, from low to high: original, Greenland, Wasteland, Winter.
-    std::optional<uint32_t> wildlifeMask;
+    /// Each byte selects species by enum index, from low to high: original, Greenland, Wasteland, Winter, Jungle.
+    std::optional<uint64_t> wildlifeMask;
+    uint8_t jungleWildlifeMask() const { return static_cast<uint8_t>(wildlifeMask.value_or(0) >> 32); }
     /// Allow rare land spawns independently of the environment's default wildlife set.
     bool rareLandBears = false;
     /// Ten optional original-style animals, independent of the environment and legacy mask.

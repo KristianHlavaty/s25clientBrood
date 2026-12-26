@@ -26,6 +26,11 @@ noGranite::noGranite(SerializedGameData& sgd, const unsigned obj_id)
     : noBase(sgd, obj_id), type(sgd.pop<GraniteType>()), state(sgd.popUnsignedChar())
 {}
 
+void noGranite::drawAt(DrawPoint drawPt, MapPoint pos) const
+{
+    LOADER.graniteStages(type, pos.x, pos.y)[state].draw(drawPt);
+}
+
 void noGranite::draw(DrawPoint drawPt)
 {
     LOADER.granite_cache[type][state].draw(drawPt);

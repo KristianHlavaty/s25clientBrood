@@ -107,6 +107,7 @@ struct MapSettings
     MapChallenge challenge = MapChallenge::Normal;
     unsigned clearingRadius = 5;
     bool mountainPasses = false;
+    bool generateHarbors = true;
     OreRichness oreRichness = OreRichness::Mixed;
     StartDistance startDistance = StartDistance::Normal;
 };

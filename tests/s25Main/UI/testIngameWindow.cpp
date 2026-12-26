@@ -16,6 +16,7 @@
 #include "controls/ctrlOptionGroup.h"
 #include "controls/ctrlPercent.h"
 #include "controls/ctrlProgress.h"
+#include "controls/ctrlTextButton.h"
 #include "desktops/dskGameLobby.h"
 #include "drivers/VideoDriverWrapper.h"
 #include "helpers/format.hpp"
@@ -25,6 +26,7 @@
 #include "ingameWindows/iwHelp.h"
 #include "ingameWindows/iwMapGenerator.h"
 #include "ingameWindows/iwMsgbox.h"
+#include "mygettext/mygettext.h"
 #include "ogl/glArchivItem_Bitmap.h"
 #include "uiHelper/uiHelpers.hpp"
 #include "gameTypes/GameTypesOutput.h"
@@ -97,8 +99,14 @@ BOOST_AUTO_TEST_CASE(MapGeneratorV2KeepsClassicSettingsAndCancel)
     BOOST_TEST(wnd.readSettings().size == MapExtent(2048, 2048));
     ctrlComboBox* distance = nullptr;
     for(auto* field : panel->getCtrls<ctrlComboBox>())
-        if(field->getPos() == DrawPoint(614, 383))
+        if(field->getPos() == DrawPoint(637, 383))
             distance = field;
+    ctrlCheck* harbors = nullptr;
+    for(auto* field : panel->getCtrls<ctrlCheck>())
+        if(field->getPos() == DrawPoint(428, 383))
+            harbors = field;
+    BOOST_REQUIRE(harbors);
+    BOOST_TEST(harbors->isChecked());
     BOOST_REQUIRE(distance);
     BOOST_TEST(distance->getNumItems() == 4u);
     BOOST_TEST(distance->getSelection().value() == 1u);
@@ -126,6 +134,52 @@ BOOST_AUTO_TEST_CASE(MapGeneratorV2KeepsClassicSettingsAndCancel)
     BOOST_TEST(wnd.readSettings().ratioGold == 72u);
     wnd.msgButtonClick(W::ID_btBack);
     BOOST_TEST(settings.ratioGold == 9u);
+}
+
+BOOST_AUTO_TEST_CASE(MapGeneratorV2EnvironmentIsPreviewOnly)
+{
+    const auto saved = SETTINGS.addons.configuration;
+    rttr::mapGenerator::MapSettings settings;
+    iwMapGenerator wnd(settings);
+    wnd.msgButtonClick(iwMapGenerator::ID_btV2);
+    auto* panel = wnd.getCtrl<ctrlMapWorkshop>(iwMapGenerator::ID_workshop);
+    BOOST_REQUIRE(panel);
+    ctrlTextButton* style = nullptr;
+    for(auto* button : panel->getCtrls<ctrlTextButton>())
+        if(button->getPos() == DrawPoint(20, 502))
+            style = button;
+    BOOST_REQUIRE(style);
+    const auto choose = [&](unsigned tile, unsigned action) {
+        static_cast<Window&>(*panel).msgButtonClick(style->getID());
+        auto* gallery = WINDOWMANAGER.getTopMostWindow();
+        BOOST_REQUIRE(gallery);
+        BOOST_REQUIRE_EQUAL(gallery->getID(), CGI_ENVIRONMENT);
+        gallery->msgButtonClick(tile);
+        gallery->msgButtonClick(action);
+        WINDOWMANAGER.closeNow(gallery);
+    };
+    choose(0, 2); // Classic, Use
+    const auto classic = style->getText();
+    choose(1, 3); // Brood, Back
+    BOOST_TEST(style->getText() == classic);
+    choose(1, 2);
+    BOOST_TEST(style->getText() != classic);
+    const auto brood = style->getText();
+    auto* landscape = wnd.getCtrl<ctrlComboBox>(iwMapGenerator::ID_cbMapType);
+    landscape->setSelection(0);
+    panel->requestPreview();
+    choose(4, 2); // Jungle, Use
+    const auto jungle = style->getText();
+    BOOST_TEST(jungle == std::string(_("Preview: ")) + _("Jungle"));
+    BOOST_TEST(jungle != classic);
+    BOOST_TEST(jungle != brood);
+    landscape->setSelection(1);
+    panel->requestPreview();
+    BOOST_TEST(style->getText() == classic);
+    landscape->setSelection(0);
+    panel->requestPreview();
+    BOOST_TEST(style->getText() == jungle);
+    BOOST_CHECK(SETTINGS.addons.configuration == saved);
 }
 
 BOOST_AUTO_TEST_CASE(IwMapGenerator)

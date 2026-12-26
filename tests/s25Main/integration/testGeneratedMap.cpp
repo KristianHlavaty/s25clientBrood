@@ -148,3 +148,31 @@ BOOST_AUTO_TEST_CASE(GeneratedMapChallengeStartsSupportIndustry)
         }
     }
 }
+
+BOOST_AUTO_TEST_CASE(GeneratedMapsWithoutHarbors)
+{
+    using namespace rttr::mapGenerator;
+    rttr::test::TmpFolder tmp;
+    WorldDescription description;
+    loadGameData(description);
+    MapSettings settings;
+    BOOST_TEST(settings.generateHarbors);
+    settings.generateHarbors = false;
+    for(const auto pattern : {TerrainPattern::Classic, TerrainPattern::Fjords})
+    {
+        settings.pattern = pattern;
+        for(const auto style : {MapStyle::Water, MapStyle::Mixed, MapStyle::Land})
+        {
+            settings.style = style;
+            RandomUtility rnd(43137833);
+            const auto map = generateRandomMap(rnd, description, settings);
+            BOOST_CHECK(map.harbors.empty());
+            BOOST_CHECK(getUsableHarbors(map).empty());
+            const auto path = saveGeneratedMap(tmp.get(), map.createArchiv(), "No ports");
+            WorldFixtureBase fixture(settings.numPlayers);
+            MapLoader loader(fixture.world);
+            BOOST_REQUIRE(loader.load(path));
+            BOOST_TEST(fixture.world.getNumHarborPoints() == 0u);
+        }
+    }
+}

@@ -4,7 +4,8 @@
 #include "GlobalGameSettings.h"
 #include "Loader.h"
 #include "RttrConfig.h"
-#include "addons/const_addons.h"
+#include "WindowManager.h"
+#include "addons/AddonBroodGraphics.h"
 #include "controls/ctrlButton.h"
 #include "controls/ctrlCheck.h"
 #include "controls/ctrlComboBox.h"
@@ -12,9 +13,12 @@
 #include "controls/ctrlGeneratorPreview.h"
 #include "controls/ctrlProgress.h"
 #include "controls/ctrlText.h"
+#include "controls/ctrlTextButton.h"
 #include "files.h"
 #include "ogl/glFont.h"
+#include "ingameWindows/iwEnvironment.h"
 #include "ingameWindows/iwMapGenerator.h"
+#include "gameData/WorldDescription.h"
 #include "mapGenerator/GeneratedMapIO.h"
 #include "mapGenerator/Harbors.h"
 #include "mapGenerator/RandomMap.h"
@@ -28,9 +32,9 @@
 namespace {
 enum
 {
-    NameLabel, Name, SeedLabel, Seed, Preview, Status, Hint, Passes, Brood, Reroll, Save, RichnessLabel, Richness,
+    NameLabel, Name, SeedLabel, Seed, Preview, Status, Hint, Passes, Environment, Reroll, Save, RichnessLabel, Richness,
     PatternLabel, Pattern, VariationLabel, Variation, ChallengeLabel, Challenge, ClearingLabel, Clearing, ChannelsLabel, Channels, SceneryLabel, Scenery, Cover,
-    DistanceLabel, Distance, FirstLayer
+    DistanceLabel, Distance, HarborSites, FirstLayer
 };
 
 unsigned newSeed()
@@ -102,10 +106,13 @@ ctrlMapWorkshop::ctrlMapWorkshop(iwMapGenerator& owner, unsigned id, std::shared
     for(const auto* name : {_("Off"), _("Light"), _("Natural"), _("Dense")})
         scenery->addItem(name);
     scenery->setSelection(2);
-    addCheckBox(Cover, DrawPoint(270, 383), Extent(184, 22), grey, _("Mountain cover"), NormalFont)
+    addCheckBox(Cover, DrawPoint(270, 383), Extent(152, 22), grey, _("Mountain cover"), NormalFont)
       ->setTooltip(_("Allow trees and stone piles on mining slopes. Clear obstacles to build mines."));
-    addText(DistanceLabel, DrawPoint(467, 388), _("Starting distance"), COLOR_YELLOW, FontStyle{}, NormalFont);
-    auto* distance = addComboBox(Distance, DrawPoint(614, 383), Extent(132, 22), grey, NormalFont, 85);
+    auto* harbors = addCheckBox(HarborSites, DrawPoint(428, 383), Extent(104, 22), grey, _("Harbors"), NormalFont);
+    harbors->setChecked(true);
+    harbors->setTooltip(_("Include harbor sites. Without them, players on separate islands may be isolated."));
+    addText(DistanceLabel, DrawPoint(542, 388), _("HQ spacing"), COLOR_YELLOW, FontStyle{}, NormalFont);
+    auto* distance = addComboBox(Distance, DrawPoint(637, 383), Extent(109, 22), grey, NormalFont, 85);
     for(const auto* name : {_("Close"), _("Normal"), _("Distant"), _("Extreme")})
         distance->addItem(name);
     distance->setSelection(static_cast<unsigned>(rttr::mapGenerator::StartDistance::Normal));
@@ -114,9 +121,9 @@ ctrlMapWorkshop::ctrlMapWorkshop(iwMapGenerator& owner, unsigned id, std::shared
       ->setTooltip(_("Replace blocked peaks with walkable rock and clear outpost sites on wide ridges."));
     GlobalGameSettings settings;
     settings.loadSettings();
-    auto* brood = addCheckBox(Brood, DrawPoint(20, 502), Extent(230, 23), grey, _("Brood preview"), NormalFont);
-    brood->setChecked(settings.isEnabled(AddonId::BROOD_GRAPHICS));
-    brood->setTooltip(_("Preview only. Enable Brood environment graphics in the lobby to play with these colors."));
+    addTextButton(Environment, DrawPoint(20, 502), Extent(230, 23), green, "", NormalFont,
+                  _("Choose environment graphics for this preview only. Set the match graphics in the lobby."));
+    setPreviewStyle(settings.getSelection(AddonId::BROOD_GRAPHICS));
     addTextButton(Reroll, DrawPoint(270, 529), Extent(232, 25), green, _("New seed"), NormalFont,
                   _("Generate another map with the same settings"));
     addTextButton(Save, DrawPoint(514, 529), Extent(232, 25), green, _("Save map"), NormalFont,
@@ -148,7 +155,9 @@ void ctrlMapWorkshop::requestPreview()
     const bool separateIslands = settings.style == rttr::mapGenerator::MapStyle::Water
                                  && getCtrl<ctrlComboBox>(Pattern)->getSelection().value() == 0;
     getCtrl<ctrlComboBox>(Distance)->setVisible(!separateIslands);
-    getCtrl<ctrlText>(DistanceLabel)->setText(separateIslands ? _("Starts: one per island") : _("Starting distance"));
+    const bool ports = getCtrl<ctrlCheck>(HarborSites)->isChecked();
+    getCtrl<ctrlText>(DistanceLabel)->setText(separateIslands ? (ports ? _("Starts: one per island") : _("Isolated island starts"))
+                                                            : _("HQ spacing"));
     owner.getCtrl<ctrlComboBox>(iwMapGenerator::ID_cbIslands)->setVisible(!landOnly);
     owner.getCtrl<ctrlText>(iwMapGenerator::ID_txtIslands)->setText(
       landOnly ? _("Islands unavailable on land") : _("Islands"));
@@ -156,6 +165,7 @@ void ctrlMapWorkshop::requestPreview()
     const bool giant = unsigned(size.x) * size.y > 512u * 512u;
     pending = std::chrono::steady_clock::now() + std::chrono::milliseconds(giant ? 650 : 180);
     current.clear();
+    setPreviewStyle(*previewStyle);
     preview->setVisible(false);
     getCtrl<ctrlButton>(Save)->setEnabled(false);
     showStatus(giant ? _("Generating large map. Allow extra time to load.") : _("Generating map..."));
@@ -180,7 +190,7 @@ void ctrlMapWorkshop::msgPaintBefore()
                 auto result = job.get();
                 preview->setGeneratedMap(dynamic_cast<const libsiedler2::ArchivItem_Map&>(*result.archive[0]),
                                          result.harbors, result.outposts, std::move(result.fields));
-                preview->setBroodEnvironment(getCtrl<ctrlCheck>(Brood)->isChecked());
+                preview->setBroodEnvironment(effectiveStyle());
                 current = std::move(result.archive);
                 preview->setVisible(true);
                 getCtrl<ctrlButton>(Save)->setEnabled();
@@ -210,6 +220,7 @@ void ctrlMapWorkshop::msgPaintBefore()
         if(getCtrl<ctrlComboBox>(Distance)->isVisible())
             settings.startDistance =
               static_cast<rttr::mapGenerator::StartDistance>(getCtrl<ctrlComboBox>(Distance)->getSelection().value());
+        settings.generateHarbors = getCtrl<ctrlCheck>(HarborSites)->isChecked();
         settings.mountainCover = getCtrl<ctrlCheck>(Cover)->isChecked();
         settings.mountainPasses = getCtrl<ctrlCheck>(Passes)->isChecked();
         // Capture owned data only. The future joins on destruction, even if the dialog closes mid-generation.
@@ -227,12 +238,25 @@ void ctrlMapWorkshop::msgPaintBefore()
     }
 }
 
-void ctrlMapWorkshop::msgCheckboxChange(unsigned id, bool checked)
+unsigned ctrlMapWorkshop::effectiveStyle() const
 {
-    if(id == Passes || id == Cover)
+    // Keep the preferred look when browsing other landscapes, restoring it on return.
+    return environment::resolve(*previewStyle, world->get(owner.readSettings().type).s2Id + 1u);
+}
+
+void ctrlMapWorkshop::setPreviewStyle(unsigned style)
+{
+    *previewStyle = style;
+    const auto resolved = effectiveStyle();
+    getCtrl<ctrlTextButton>(Environment)->setText(std::string(_("Preview: ")) + AddonBroodGraphics::styleName(resolved));
+    if(current.size())
+        preview->setBroodEnvironment(resolved);
+}
+
+void ctrlMapWorkshop::msgCheckboxChange(unsigned id, bool)
+{
+    if(id == Passes || id == Cover || id == HarborSites)
         requestPreview();
-    else if(id == Brood && preview->isVisible())
-        preview->setBroodEnvironment(checked);
 }
 
 void ctrlMapWorkshop::msgEditChange(unsigned id)
@@ -293,7 +317,15 @@ void ctrlMapWorkshop::msgButtonClick(unsigned id)
 {
     if(id == Save && current.size())
         save();
-    else if(id == Reroll)
+    else if(id == Environment)
+    {
+        const auto landscape = world->get(owner.readSettings().type).s2Id + 1u;
+        WINDOWMANAGER.show(std::make_unique<iwEnvironment>(
+          landscape, *previewStyle, [this, choice = std::weak_ptr<unsigned>(previewStyle)](unsigned style) {
+              if(!choice.expired())
+                  setPreviewStyle(style);
+          }));
+    } else if(id == Reroll)
         getCtrl<ctrlEdit>(Seed)->setText(newSeed());
     else if(id >= FirstLayer && id < FirstLayer + ctrlGeneratorPreview::numLayers)
         selectLayer(id - FirstLayer);

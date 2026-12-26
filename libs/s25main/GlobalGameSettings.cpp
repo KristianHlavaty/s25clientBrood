@@ -26,6 +26,7 @@ namespace {
 constexpr unsigned WILDLIFE_MASK_ID = 0x01500001;
 constexpr unsigned RARE_LAND_BEARS_ID = 0x01500002;
 constexpr unsigned EXTRA_WILDLIFE_MASK_ID = 0x01500003;
+constexpr unsigned JUNGLE_WILDLIFE_MASK_ID = 0x01500004;
 constexpr std::array<BuildingType, 4> MINE_BUILDING_TYPES = {BuildingType::GraniteMine, BuildingType::CoalMine,
                                                              BuildingType::IronMine, BuildingType::GoldMine};
 } // namespace
@@ -274,7 +275,9 @@ void GlobalGameSettings::serialize(Serializer& ser) const
     ser.pushBool(randomStartPosition);
 
     const unsigned extra = extraWildlifeMask & allExtraWildlife;
-    ser.pushUnsignedInt(getNumAddons() + (wildlifeMask ? 1u : 0u) + (rareLandBears ? 1u : 0u) + (extra ? 1u : 0u));
+    const auto jungle = jungleWildlifeMask();
+    ser.pushUnsignedInt(getNumAddons() + (wildlifeMask ? 1u : 0u) + (rareLandBears ? 1u : 0u) + (extra ? 1u : 0u)
+                        + (jungle ? 1u : 0u));
     for(const AddonWithState& addon : addons)
     {
         ser.pushUnsignedInt(static_cast<unsigned>(addon.addon->getId()));
@@ -285,7 +288,12 @@ void GlobalGameSettings::serialize(Serializer& ser) const
     if(wildlifeMask)
     {
         ser.pushUnsignedInt(WILDLIFE_MASK_ID);
-        ser.pushUnsignedInt(*wildlifeMask);
+        ser.pushUnsignedInt(static_cast<uint32_t>(*wildlifeMask));
+    }
+    if(jungle)
+    {
+        ser.pushUnsignedInt(JUNGLE_WILDLIFE_MASK_ID);
+        ser.pushUnsignedInt(jungle);
     }
     if(rareLandBears)
     {
@@ -319,11 +327,17 @@ void GlobalGameSettings::deserialize(Serializer& ser)
     extraWildlifeMask = 0;
     resetAddons();
 
+    uint8_t jungle = 0;
     bool migrateLegacyInexhaustibleMines = false;
     for(unsigned i = 0; i < count; ++i)
     {
         auto addon = static_cast<AddonId>(ser.popUnsignedInt());
         unsigned status = ser.popUnsignedInt();
+        if(static_cast<unsigned>(addon) == JUNGLE_WILDLIFE_MASK_ID)
+        {
+            jungle = static_cast<uint8_t>(status);
+            continue;
+        }
         if(static_cast<unsigned>(addon) == EXTRA_WILDLIFE_MASK_ID)
         {
             extraWildlifeMask = static_cast<uint16_t>(status & allExtraWildlife);
@@ -347,6 +361,9 @@ void GlobalGameSettings::deserialize(Serializer& ser)
 
         setSelection(addon, status);
     }
+    // A Jungle-only selection has a zero low word. Missing both records means follow the environment.
+    if(jungle)
+        wildlifeMask = wildlifeMask.value_or(0) | (uint64_t{jungle} << 32);
     if(migrateLegacyInexhaustibleMines)
         applyLegacyInexhaustibleMines();
 }

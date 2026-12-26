@@ -227,7 +227,7 @@ BOOST_AUTO_TEST_CASE(WildlifeOverridesAreOptionalMatchSettings)
     Serializer defaults;
     settings.serialize(defaults);
     GlobalGameSettings loaded;
-    for(const unsigned mask : {0u, 0x80000001u, 0x01020408u, 0xFFFFFFFFu})
+    for(const uint64_t mask : {0ull, 0x80000001ull, 0x01020408ull, 0xFF00000000ull, 0xFFFFFFFFFFull, 0xFFFFFFFFull})
     {
         settings.wildlifeMask = mask;
         settings.resetAddons();
@@ -239,7 +239,7 @@ BOOST_AUTO_TEST_CASE(WildlifeOverridesAreOptionalMatchSettings)
 
         Serializer data;
         assigned.serialize(data);
-        BOOST_TEST(data.getLength() == defaults.getLength() + 8u);
+        BOOST_TEST(data.getLength() == defaults.getLength() + (mask > UINT32_MAX ? 16u : 8u));
         Serializer reader(data.getData(), data.getLength());
         loaded.deserialize(reader);
         BOOST_REQUIRE(loaded.wildlifeMask.has_value());
@@ -321,6 +321,13 @@ BOOST_AUTO_TEST_CASE(BroodGraphicsAreOptInForNewAndLegacyGames)
     GlobalGameSettings loaded;
     loaded.deserialize(reader);
     BOOST_TEST(loaded.isEnabled(AddonId::BROOD_GRAPHICS));
+
+    ggs.setSelection(AddonId::BROOD_GRAPHICS, 2);
+    Serializer jungle;
+    ggs.serialize(jungle);
+    Serializer jungleReader(jungle.getData(), jungle.getLength());
+    loaded.deserialize(jungleReader);
+    BOOST_TEST(loaded.getSelection(AddonId::BROOD_GRAPHICS) == 2u);
 
     // Loading a pre-toggle match must clear the previous match's graphics selection.
     Serializer legacy;
@@ -589,6 +596,14 @@ BOOST_FIXTURE_TEST_CASE(ExtraWildlifeSave, EmptyWorldFixture1P)
     BOOST_REQUIRE(loaded.ggs.wildlifeMask.has_value());
     BOOST_TEST(*loaded.ggs.wildlifeMask == 0u);
     BOOST_TEST(loaded.ggs.rareLandBears);
+
+    save.ggs.wildlifeMask = wildlife::bit(Species::Sheep, wildlife::jungleSet) | wildlife::bit(Species::Stag, 1);
+    BOOST_REQUIRE(save.save(tmpFile.filePath, "Mixed Jungle wildlife"));
+    BOOST_REQUIRE(loaded.load(tmpFile.filePath, SaveGameDataToLoad::All));
+    BOOST_TEST(loaded.getMinorVersion() == 5u);
+    BOOST_REQUIRE(loaded.ggs.wildlifeMask == save.ggs.wildlifeMask);
+    BOOST_TEST(loaded.ggs.extraWildlifeMask == 0x201u);
+    BOOST_TEST(loaded.ggs.rareLandBears);
 }
 
 struct ReplayMapFixture
@@ -640,13 +655,15 @@ BOOST_FIXTURE_TEST_CASE(EmptyReplayRecordingIsRemoved, ReplayMapFixture)
     BOOST_TEST(!bfs::exists(tmpFile.filePath));
 }
 
-static void checkWildlifeReplay(ReplayMapFixture& fixture, bool bears, uint16_t extraMask, unsigned expectedVersion)
+static void checkWildlifeReplay(ReplayMapFixture& fixture, bool bears, uint16_t extraMask, unsigned expectedVersion,
+                                std::optional<uint64_t> mask = {})
 {
     Replay replay;
     for(const BasePlayerInfo& player : fixture.players)
         replay.addPlayer(player);
     replay.ggs.rareLandBears = bears;
     replay.ggs.extraWildlifeMask = extraMask;
+    replay.ggs.wildlifeMask = mask;
     TmpFile tmpFile;
     BOOST_TEST_REQUIRE(tmpFile.isValid());
     tmpFile.close();
@@ -665,7 +682,12 @@ static void checkWildlifeReplay(ReplayMapFixture& fixture, bool bears, uint16_t 
     BOOST_TEST_REQUIRE(loaded.loadGameData(newMap));
     BOOST_TEST(loaded.ggs.rareLandBears == bears);
     BOOST_TEST(loaded.ggs.extraWildlifeMask == extraMask);
-    BOOST_TEST(!loaded.ggs.wildlifeMask.has_value());
+    BOOST_REQUIRE(loaded.ggs.wildlifeMask == mask);
+}
+
+BOOST_FIXTURE_TEST_CASE(ReplayWithJungleWildlife, ReplayMapFixture)
+{
+    checkWildlifeReplay(*this, true, 0, 8, wildlife::bit(Species::PolarBear, wildlife::jungleSet));
 }
 
 BOOST_FIXTURE_TEST_CASE(ReplayWithRareBearsAndDefaultWildlife, ReplayMapFixture)
@@ -922,8 +944,9 @@ BOOST_FIXTURE_TEST_CASE(ReplayWithSavegame, RandWorldFixture)
 
 BOOST_AUTO_TEST_CASE(WildlifeChoicesRespectHabitatsAndAppearance)
 {
-    const auto mask = wildlife::bit(Species::Stag, 2) | wildlife::bit(Species::Stag, 3);
-    unsigned seen = 0;
+    const auto mask = wildlife::bit(Species::Stag, 2) | wildlife::bit(Species::Stag, 3)
+                      | wildlife::bit(Species::Stag, wildlife::jungleSet);
+    uint64_t seen = 0;
     for(unsigned id = 1; id < 128; ++id)
     {
         BOOST_REQUIRE(!wildlife::chooseSpecies(0, Species::Stag, id));
@@ -935,7 +958,8 @@ BOOST_AUTO_TEST_CASE(WildlifeChoicesRespectHabitatsAndAppearance)
     BOOST_TEST(seen == mask);
 }
 
-static void checkHuntedAnimal(EmptyWorldFixture1P& fixture, Species species, std::optional<unsigned> extra = {})
+static void checkHuntedAnimal(EmptyWorldFixture1P& fixture, Species species, std::optional<unsigned> extra = {},
+                              bool jungle = false)
 {
     auto& ggs = fixture.ggs;
     auto& world = fixture.world;
@@ -944,6 +968,8 @@ static void checkHuntedAnimal(EmptyWorldFixture1P& fixture, Species species, std
     ggs.rareLandBears = species == Species::PolarBear;
     ggs.setSelection(AddonId::BROOD_GRAPHICS, ggs.rareLandBears ? 0u : 1u);
     ggs.wildlifeMask = wildlife::bit(species, 2) | wildlife::bit(species, 3);
+    if(jungle)
+        ggs.wildlifeMask = wildlife::bit(species, wildlife::jungleSet);
     if(extra)
     {
         ggs.wildlifeMask = 0u;
@@ -964,6 +990,8 @@ static void checkHuntedAnimal(EmptyWorldFixture1P& fixture, Species species, std
     const auto appearance = prey.wildlifeSet();
     if(extra)
         BOOST_REQUIRE(prey.extraWildlife() == extra);
+    else if(jungle)
+        BOOST_REQUIRE(appearance == wildlife::jungleSet);
     else
         BOOST_REQUIRE((appearance == 2 || appearance == 3));
     const auto facing = prey.getCurMoveDir();
@@ -994,6 +1022,33 @@ static void checkHuntedAnimal(EmptyWorldFixture1P& fixture, Species species, std
     rttrSkipGfs(em, 285);
     for(const auto& figure : world.getFigures(pos))
         BOOST_REQUIRE(figure.getType() != NodalObjectType::Animal);
+}
+
+BOOST_AUTO_TEST_CASE(JungleLandWildlifeHuntAndReload)
+{
+    for(const auto species : {Species::PolarBear, Species::RabbitWhite, Species::RabbitGrey, Species::Fox,
+                              Species::Stag, Species::Deer, Species::Sheep})
+    {
+        BOOST_TEST_CONTEXT("Jungle species " << static_cast<unsigned>(species))
+        {
+            EmptyWorldFixture1P fixture;
+            checkHuntedAnimal(fixture, species, {}, true);
+        }
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(JungleCaimanStaysAquatic, EmptyWorldFixture1P)
+{
+    ggs.wildlifeMask = wildlife::bit(Species::Duck, wildlife::jungleSet);
+    BOOST_REQUIRE(!wildlife::chooseSpecies(*ggs.wildlifeMask, Species::Stag, 1));
+    const MapPoint pos(6, 5);
+    auto& caiman = world.addFigure(pos, std::make_unique<noAnimal>(Species::Duck, pos));
+    BOOST_TEST(caiman.wildlifeSet() == wildlife::jungleSet);
+    BOOST_TEST(!caiman.canHunted());
+    caiman.startLiving();
+    BOOST_TEST(!caiman.canBeSkinned());
+    RTTR_SKIP_GFS(31);
+    BOOST_REQUIRE(world.getFigures(pos).empty());
 }
 
 BOOST_AUTO_TEST_CASE(ExtraLandWildlifeHuntAndReload)

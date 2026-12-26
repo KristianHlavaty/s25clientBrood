@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "GameLoader.h"
+#include "EnvironmentStyle.h"
 #include "Game.h"
 #include "GamePlayer.h"
 #include "Loader.h"
@@ -68,16 +69,17 @@ void GameLoader::initTextures()
 
 bool GameLoader::loadTextures()
 {
+    const auto style = game->ggs_.getSelection(AddonId::BROOD_GRAPHICS);
     std::vector<AddonId> enabledAddons;
     for(const auto id : rttrEnum::values<AddonId>)
     {
-        if(game->ggs_.isEnabled(id))
+        if(id == AddonId::BROOD_GRAPHICS ? style == environment::brood : game->ggs_.isEnabled(id))
             enabledAddons.push_back(id);
     }
 
     const LandscapeDesc& lt = game->world_.getDescription().get(game->world_.getLandscapeType());
     if(!loader.loadFilesAtGame(lt.mapGfxPath, lt.isWinter, usedNations, enabledAddons, game->ggs_.wildlifeMask,
-                               game->ggs_.extraWildlifeMask)
+                               game->ggs_.extraWildlifeMask, style == environment::zerus && lt.s2Id == 0)
        || !loader.loadFiles(textures))
         return false;
 

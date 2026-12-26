@@ -5,6 +5,7 @@
 #pragma once
 
 #include "noBase.h"
+#include "gameTypes/MapCoordinates.h"
 #include "gameTypes/MapTypes.h"
 class FOWObject;
 class SerializedGameData;
@@ -24,6 +25,7 @@ public:
     GO_Type getGOT() const final { return GO_Type::Granite; }
 
     void draw(DrawPoint drawPt) override;
+    void drawAt(DrawPoint drawPt, MapPoint pos) const;
 
     BlockingManner getBM() const override { return BlockingManner::FlagsAround; }
 

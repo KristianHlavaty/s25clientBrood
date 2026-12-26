@@ -25,7 +25,7 @@ struct SpawnCounts
     unsigned seenExtras = 0;
 };
 
-SpawnCounts runForest(unsigned frequency, std::optional<uint32_t> selection, bool landBears, uint16_t extras = 0)
+SpawnCounts runForest(unsigned frequency, std::optional<uint64_t> selection, bool landBears, uint16_t extras = 0)
 {
     WorldFixture<CreateEmptyWorld, 0, 80, 80> fixture;
     auto& world = fixture.world;
@@ -118,6 +118,17 @@ BOOST_AUTO_TEST_CASE(LandBearsRespectSelectionAndSwitch)
     BOOST_TEST(excluded.bears == 0u);
     BOOST_TEST(excluded.alive > 0u);
     BOOST_TEST(runForest(5, 0u, true).alive == 0u);
+}
+
+BOOST_AUTO_TEST_CASE(JungleWildlifeSharesExistingSpawnEvents)
+{
+    constexpr auto jungle = wildlife::bit(Species::Fox, wildlife::jungleSet)
+                            | wildlife::bit(Species::PolarBear, wildlife::jungleSet);
+    const auto normal = runForest(5, fox | bear, true);
+    const auto selected = runForest(5, jungle, true);
+    BOOST_TEST(selected.producers == normal.producers);
+    BOOST_TEST(selected.alive == normal.alive);
+    BOOST_TEST(selected.bears == normal.bears);
 }
 
 BOOST_AUTO_TEST_CASE(ExtraWildlifeSharesExistingSpawnEvents)

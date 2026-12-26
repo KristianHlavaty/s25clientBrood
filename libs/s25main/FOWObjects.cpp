@@ -150,6 +150,11 @@ void fowGranite::serialize(SerializedGameData& sgd) const
     sgd.pushUnsignedChar(state);
 }
 
+void fowGranite::drawAt(DrawPoint drawPt, MapPoint pos) const
+{
+    LOADER.graniteStages(type, pos.x, pos.y)[state].drawFull(drawPt, FOW_DRAW_COLOR);
+}
+
 void fowGranite::draw(DrawPoint drawPt) const
 {
     LOADER.granite_cache[type][state].drawFull(drawPt, FOW_DRAW_COLOR);

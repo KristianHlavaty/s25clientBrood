@@ -6,6 +6,8 @@
 #include "libsiedler2/ArchivItem_Map_Header.h"
 #include "figures/BroodCatapultAnimation.h"
 #include "figures/BroodMillAnimation.h"
+#include "gameData/EnvironmentStyle.h"
+#include "gameData/Wildlife.h"
 #include "gameData/PortraitConsts.h"
 #include "WorkerWorkRanges.h"
 #include "Settings.h"
@@ -24,7 +26,32 @@
 #include <fstream>
 #include <iostream>
 #include <array>
+#include <set>
 #include "libsiedler2/PixelBufferBGRA.h"
+
+BOOST_AUTO_TEST_CASE(ZerusQuarryRegions)
+{
+    std::array<unsigned, Loader::zerusQuarryCount> counts{};
+    unsigned matchingNeighbors = 0;
+    for(unsigned y = 0; y < 256; ++y)
+        for(unsigned x = 0; x < 256; ++x)
+        {
+            const unsigned style = Loader::zerusQuarryRow(x, y);
+            ++counts.at(style);
+            matchingNeighbors += style == Loader::zerusQuarryRow(x + 1, y);
+            matchingNeighbors += style == Loader::zerusQuarryRow(x, y + 1);
+        }
+
+    // Reject both independent per-tile noise and rigid single-style blocks.
+    constexpr unsigned tiles = 256 * 256;
+    BOOST_TEST(matchingNeighbors > tiles);
+    BOOST_TEST(matchingNeighbors < tiles * 2 * 4 / 5);
+    for(const auto count : counts)
+    {
+        BOOST_TEST(count > tiles / 12);
+        BOOST_TEST(count < tiles / 4);
+    }
+}
 
 // Opt-in because original Settlers II graphics cannot be included in the test repository.
 BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
@@ -114,7 +141,7 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
         BOOST_TEST(preview.calcPixelColor(MapPoint(1, 0), 0) == 0xFF645970u);
         BOOST_TEST(preview.calcPixelColor(MapPoint(0, 1), 0) == 0xFFC02020u);
         BOOST_TEST(preview.calcPixelColor(MapPoint(1, 1), 0) == 0xFF93BFD1u);
-        preview.setBroodEnvironment(false);
+        preview.setBroodEnvironment(environment::zerus); // Winter has no Zerus artwork
         BOOST_TEST(preview.calcPixelColor(MapPoint(0, 0), 0) == 0xFFB0A494u);
         header = std::make_unique<libsiedler2::ArchivItem_Map_Header>();
         header->setWidth(2);
@@ -136,9 +163,35 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
         const auto granite = preview.calcPixelColor(MapPoint(1, 1), 0);
         BOOST_TEST(getBlue(tree) > getGreen(tree));
         BOOST_TEST(getBlue(granite) > getGreen(granite));
+        preview.setBroodEnvironment(environment::zerus);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(0, 0), 0) == 0xFF579445u);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(0, 0), 1) == 0xFF086477u);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(1, 0), 0) == 0xFF655E50u);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(1, 0), 1) == 0xFF579445u); // harbor flag
+        const auto zerusTree = preview.calcPixelColor(MapPoint(0, 1), 0);
+        const auto zerusGranite = preview.calcPixelColor(MapPoint(1, 1), 0);
+        BOOST_TEST(getGreen(zerusTree) > getBlue(zerusTree));
+        BOOST_TEST(getGreen(zerusGranite) > getBlue(zerusGranite));
+        preview.setBroodEnvironment(environment::brood);
+        BOOST_TEST(preview.calcPixelColor(MapPoint(0, 0), 0) == 0xFF965F87u);
         preview.setBroodEnvironment(false);
         BOOST_TEST(preview.calcPixelColor(MapPoint(1, 0), 0) == 0xFF9C8058u);
         BOOST_TEST(getRed(preview.calcPixelColor(MapPoint(0, 1), 0)) == 0);
+
+        sample.getLayer(MapLayer::ObjectType).assign(4, 0);
+        sample.getLayer(MapLayer::Terrain1) = {8, 9, 10, 8};
+        sample.getLayer(MapLayer::Terrain2) = {1, 11, 12, 13};
+        preview.setMap(sample);
+        preview.setBroodEnvironment(environment::zerus);
+        std::set<unsigned> meadowColors, mountainColors;
+        for(unsigned i = 0; i < 4; ++i)
+        {
+            const MapPoint pt(i % 2, i / 2);
+            meadowColors.insert(preview.calcPixelColor(pt, 0));
+            mountainColors.insert(preview.calcPixelColor(pt, 1));
+        }
+        BOOST_TEST(meadowColors.size() == 3u);
+        BOOST_TEST(mountainColors.size() == 4u);
     }
     BOOST_REQUIRE_EQUAL(Portraits.size(), 16u);
     for(unsigned i = 13; i < Portraits.size(); ++i)
@@ -164,7 +217,7 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
             BOOST_TEST(tile->getHeight() > 0u);
         }
     }
-    for(unsigned set = 0; set < 4; ++set)
+    for(unsigned set = 0; set < wildlife::setCount; ++set)
     {
         for(const auto species : helpers::EnumRange<Species>{})
         {
@@ -179,8 +232,8 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
     }
     LOADER.clearWildlifePreviews();
 
-    const auto checkWildlife = [](const std::string& prefix, unsigned set = 4) {
-        if(set == 4)
+    const auto checkWildlife = [](const std::string& prefix, unsigned set = wildlife::setCount) {
+        if(set == wildlife::setCount)
             BOOST_REQUIRE_EQUAL(LOADER.usesBroodWildlife(), !prefix.empty());
         for(const auto species : helpers::EnumRange<Species>{})
         {
@@ -222,13 +275,102 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
             }
         }
     };
+    // Switch away from the jungle without leaking a tree, stump or animal selection.
+    BOOST_REQUIRE(LOADER.loadFilesAtGame("<RTTR_GAME>/DATA/MAP_0_Z.LST", false, nations, {}, std::nullopt, 0, true));
+    LOADER.fillCaches();
+    BOOST_TEST(LOADER.usesZerus());
+    BOOST_TEST(LOADER.defaultWildlifeSet() == wildlife::jungleSet);
+    BOOST_TEST(LOADER.usesTreeVariants());
+    for(unsigned id : {200u, 214u, 500u, 531u, 550u})
+    {
+        BOOST_REQUIRE(LOADER.getMapImage(id));
+        BOOST_TEST(LOADER.getMapImage(id) != LOADER.getImageN("map_0_z", id));
+    }
+    {
+        std::array<const Loader::TreePoses*, Loader::zerusTreeCount + 1> seen{};
+        std::set<const Loader::TreePoses*> uniqueRows;
+        for(unsigned type = 0; type < 9; ++type)
+        {
+            for(unsigned x = 0; x < 512; ++x)
+            {
+                const auto row = Loader::zerusTreeRow(x, 34, type);
+                BOOST_REQUIRE_LE(row, Loader::zerusTreeCount);
+                BOOST_TEST((row == Loader::zerusTreeCount) == (type == 5u));
+                const auto& poses = LOADER.treePoses(type, x, 34);
+                if(seen[row])
+                    BOOST_REQUIRE(seen[row] == &poses);
+                else
+                {
+                    seen[row] = &poses;
+                    uniqueRows.insert(&poses);
+                    for(const auto& pose : poses)
+                        BOOST_TEST(!pose.empty());
+                }
+            }
+        }
+        BOOST_TEST(uniqueRows.size() == seen.size());
+    }
+    {
+        std::set<const Loader::GraniteStages*> styles;
+        for(unsigned x = 0; x < 256; ++x)
+        {
+            const auto& stages = LOADER.graniteStages(GraniteType::One, x, 34);
+            BOOST_TEST(&stages == &LOADER.graniteStages(GraniteType::Two, x, 34));
+            if(!styles.insert(&stages).second)
+                continue;
+            // Composite around the same world anchor, allowing the shadow to project past the cell edge.
+            libsiedler2::PixelBufferBGRA previous(144, 88);
+            unsigned lastCount = 0;
+            for(const auto& sprite : stages)
+            {
+                BOOST_REQUIRE(!sprite.empty());
+                const auto origin = sprite.getOrigin();
+                BOOST_REQUIRE_LE(origin.x, 48);
+                BOOST_REQUIRE_LE(origin.y, 66);
+                const Extent offset(48 - origin.x, 66 - origin.y);
+                libsiedler2::PixelBufferBGRA pixels(144, 88);
+                BOOST_REQUIRE_LE(offset.x + sprite.getSize().x, pixels.getWidth());
+                BOOST_REQUIRE_LE(offset.y + sprite.getSize().y, pixels.getHeight());
+                sprite.drawTo(pixels, offset);
+                unsigned visible = 0, changed = 0;
+                for(unsigned i = 0; i < pixels.size(); ++i)
+                {
+                    visible += pixels.get(i).getAlpha() == 255;
+                    changed += previous.get(i).getAlpha() == 255 && previous.get(i) != pixels.get(i);
+                }
+                BOOST_TEST(visible > lastCount);
+                BOOST_TEST(changed == 0u);
+                lastCount = visible;
+                previous = std::move(pixels);
+            }
+        }
+        BOOST_TEST(styles.size() == Loader::zerusQuarryCount);
+    }
+    for(unsigned id = 532; id <= 541; ++id)
+    {
+        BOOST_TEST(LOADER.getMapImage(id) == LOADER.getImageN("map_0_z", id));
+        BOOST_TEST(LOADER.getMapImage(id + 100) == LOADER.getImageN("map_0_z", id + 100));
+    }
+    checkWildlife("bro_jngfaun");
+    // A custom selection overrides the Jungle animals without changing the environment.
+    BOOST_REQUIRE(LOADER.loadFilesAtGame("<RTTR_GAME>/DATA/MAP_0_Z.LST", false, nations, {}, 0xFFu, 0, true));
+    LOADER.fillCaches();
+    BOOST_TEST(LOADER.usesZerus());
+    BOOST_TEST(LOADER.defaultWildlifeSet() == 0u);
+    checkWildlife("", 0);
     // Mixed wildlife must keep every direction and collapse independent of the landscape.
-    BOOST_REQUIRE(LOADER.loadFilesAtGame("<RTTR_GAME>/DATA/MAP_0_Z.LST", false, nations, {}, 0xFFFFFFFFu, 0x3FFu));
+    BOOST_REQUIRE(LOADER.loadFilesAtGame("<RTTR_GAME>/DATA/MAP_0_Z.LST", false, nations, {}, wildlife::allSets, 0x3FFu));
     LOADER.fillCaches();
     checkWildlife("", 0);
+    BOOST_TEST(!LOADER.usesZerus());
+    for(const auto type : helpers::enumRange<GraniteType>())
+        BOOST_TEST(&LOADER.graniteStages(type, 32, 16) == &LOADER.granite_cache[type]);
+    for(unsigned type = 0; type < 9; ++type)
+        BOOST_TEST(&LOADER.treePoses(type, 32, 16) == &LOADER.tree_cache[type]);
     checkWildlife("bro_faun", 1);
     checkWildlife("bro_ashfaun", 2);
     checkWildlife("bro_icefaun", 3);
+    checkWildlife("bro_jngfaun", wildlife::jungleSet);
     for(unsigned i = 0; i < 10; ++i)
     {
         BOOST_REQUIRE(LOADER.getExtraWildlifePreview(i, 0));
@@ -245,6 +387,7 @@ BOOST_AUTO_TEST_CASE(BroodSwarmRuntimeAssets)
     BOOST_TEST(LOADER.defaultWildlifeSet() == 0u);
     BOOST_TEST(!LOADER.getDeadAnimalSprite(Species::Fox, Direction::East, 0, 2).empty());
     BOOST_TEST(LOADER.getDeadAnimalSprite(Species::Fox, Direction::East, 0, 3).empty());
+    BOOST_TEST(LOADER.getDeadAnimalSprite(Species::Fox, Direction::East, 0, wildlife::jungleSet).empty());
     checkWildlife("", 0);
     for(const bool enabled : {false, true, false})
     {

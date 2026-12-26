@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "IngameMinimap.h"
-#include "BroodMinimap.h"
 #include "FOWObjects.h"
 #include "GamePlayer.h"
 #include "GlobalGameSettings.h"
@@ -18,14 +17,13 @@
 IngameMinimap::IngameMinimap(const GameWorldViewer& gwv)
     : Minimap(gwv.getWorld().getSize()), gwv(gwv), nodes_updated(getMapSize().x * getMapSize().y, false),
       dos(getMapSize().x * getMapSize().y, DrawnObject::Invalid),
-      broodGreenland(gwv.getWorld().getGGS().isEnabled(AddonId::BROOD_GRAPHICS)
-                     && gwv.getWorld().getDescription().get(gwv.getWorld().getLandscapeType()).name == "greenland"),
-      broodWasteland(gwv.getWorld().getGGS().isEnabled(AddonId::BROOD_GRAPHICS)
-                     && gwv.getWorld().getDescription().get(gwv.getWorld().getLandscapeType()).name == "wasteland"),
-      broodWinter(gwv.getWorld().getGGS().isEnabled(AddonId::BROOD_GRAPHICS)
-                  && gwv.getWorld().getDescription().get(gwv.getWorld().getLandscapeType()).name == "winterworld"),
+      palette(broodMinimap::paletteFor(gwv.getWorld().getGGS().getSelection(AddonId::BROOD_GRAPHICS),
+                                      gwv.getWorld().getDescription().get(gwv.getWorld().getLandscapeType()).name)),
       territory(true), houses(true), roads(true)
 {
+    // Resolve named terrain once per descriptor, not once per triangle on large maps.
+    for(const auto& terrain : gwv.getWorld().getDescription().terrain)
+        terrainColors.pushBack(palette.terrainColor(terrain));
     createMapTexture();
 }
 
@@ -66,7 +64,7 @@ unsigned IngameMinimap::calcPixelColor(const MapPoint pt, const unsigned t)
         // Baum an dieser Stelle?
         if((!fow && noType == NodalObjectType::Tree) || (fow && fot == FoW_Type::Tree)) //-V807
         {
-            color = varyBrightness(broodWinter ? broodMinimap::winterTree : broodWasteland ? broodMinimap::wastelandTree : broodGreenland ? broodMinimap::greenlandTree : TREE_COLOR, VARY_TREE_COLOR);
+            color = varyBrightness(palette.tree, VARY_TREE_COLOR);
             drawnObject = DrawnObject::Terrain;
             // Ggf. mit Spielerfarbe
             if(owner)
@@ -79,7 +77,7 @@ unsigned IngameMinimap::calcPixelColor(const MapPoint pt, const unsigned t)
         // Granit an dieser Stelle?
         else if((!fow && noType == NodalObjectType::Granite) || (fow && fot == FoW_Type::Granite))
         {
-            color = varyBrightness(broodWinter ? broodMinimap::winterGranite : broodWasteland ? broodMinimap::wastelandGranite : broodGreenland ? broodMinimap::greenlandGranite : GRANITE_COLOR, VARY_GRANITE_COLOR);
+            color = varyBrightness(palette.granite, VARY_GRANITE_COLOR);
             drawnObject = DrawnObject::Terrain;
             // Ggf. mit Spielerfarbe
             if(owner)
@@ -110,7 +108,7 @@ unsigned IngameMinimap::calcPixelColor(const MapPoint pt, const unsigned t)
                     color = BUILDING_COLOR;
                 /// Roads?
                 else if(drawnObject == DrawnObject::Road && roads)
-                    color = broodWinter ? 0xFF825466 : broodWasteland ? 0xFFE1BB8B : broodGreenland ? 0xFFE4C297 : ROAD_COLOR;
+                    color = palette.road;
                 // ansonsten normales Territorium?
                 else if(territory)
                     // Normales Terrain und Spielerfarbe berechnen
@@ -141,11 +139,11 @@ unsigned IngameMinimap::calcPixelColor(const MapPoint pt, const unsigned t)
  */
 unsigned IngameMinimap::calcTerrainColor(const MapPoint pt, const unsigned t)
 {
-    const auto& terrain = gwv.getWorld().getDescription().get((t == 0) ? gwv.getNode(pt).t1 : gwv.getNode(pt).t2);
-    const unsigned color = (broodGreenland || broodWasteland || broodWinter) ? broodMinimap::terrainColor(terrain) : terrain.minimapColor;
+    const auto& node = gwv.getNode(pt);
+    const unsigned color = terrainColors[t == 0 ? node.t1 : node.t2];
 
     // Schattierung
-    int shadow = gwv.getNode(pt).shadow;
+    int shadow = node.shadow;
     int r = getRed(color) + shadow - 0x40;
     int g = getGreen(color) + shadow - 0x40;
     int b = getBlue(color) + shadow - 0x40;

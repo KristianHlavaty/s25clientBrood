@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "EnvironmentStyle.h"
 #include "gameTypes/AnimalTypes.h"
 #include <array>
 #include <optional>
@@ -12,9 +13,21 @@ constexpr unsigned startingBears(unsigned population)
     return population < bearInterval ? 1u : population / bearInterval;
 }
 
-constexpr uint32_t bit(Species species, unsigned set)
+// The low four bytes retain their original network/save layout. Jungle uses byte four.
+constexpr unsigned jungleSet = 4;
+constexpr unsigned setCount = jungleSet + 1;
+constexpr uint64_t allSets = (uint64_t{1} << (8 * setCount)) - 1;
+
+constexpr unsigned defaultSet(unsigned style, unsigned landscapeSet)
 {
-    return uint32_t{1} << (8 * set + static_cast<unsigned>(species));
+    if(style == environment::zerus && landscapeSet == 1)
+        return jungleSet;
+    return style == environment::brood && landscapeSet <= 3 ? landscapeSet : 0u;
+}
+
+constexpr uint64_t bit(Species species, unsigned set)
+{
+    return uint64_t{1} << (8 * set + static_cast<unsigned>(species));
 }
 
 // Index order matches the picker and its serialized mask. Each appearance inherits
@@ -31,24 +44,24 @@ constexpr std::array extraSpecies = {
   Species::RabbitGrey, // Hedgehog
   Species::Deer        // Peacock
 };
-constexpr unsigned firstExtra = 4;
+constexpr unsigned firstExtra = setCount;
 constexpr unsigned appearanceCount = firstExtra + extraSpecies.size();
 
-constexpr bool enabled(uint32_t mask, Species species, uint16_t extras = 0)
+constexpr bool enabled(uint64_t mask, Species species, uint16_t extras = 0)
 {
     if(extras)
         for(unsigned i = 0; i < extraSpecies.size(); ++i)
             if(extraSpecies[i] == species && (extras & (1u << i)))
                 return true;
-    return (mask & (0x01010101u * bit(species, 0))) != 0;
+    return (mask & ((allSets / 255u) * bit(species, 0))) != 0;
 }
 
 // Spread consecutive object IDs over the available appearances even when species repeat periodically.
-constexpr unsigned chooseSet(uint32_t mask, Species species, uint32_t id, uint16_t extras = 0)
+constexpr unsigned chooseSet(uint64_t mask, Species species, uint32_t id, uint16_t extras = 0)
 {
     unsigned count = 0;
     unsigned choices[appearanceCount] = {};
-    for(unsigned set = 0; set < 4; ++set)
+    for(unsigned set = 0; set < setCount; ++set)
         if(mask & bit(species, set))
             choices[count++] = set;
     if(extras)
@@ -61,7 +74,7 @@ constexpr unsigned chooseSet(uint32_t mask, Species species, uint32_t id, uint16
 constexpr std::array land = {Species::RabbitWhite, Species::RabbitGrey, Species::Fox,
                              Species::Stag, Species::Deer, Species::Sheep};
 
-constexpr std::optional<Species> chooseSpecies(uint32_t mask, Species requested, uint32_t id,
+constexpr std::optional<Species> chooseSpecies(uint64_t mask, Species requested, uint32_t id,
                                                uint16_t extras = 0)
 {
     if(enabled(mask, requested, extras))

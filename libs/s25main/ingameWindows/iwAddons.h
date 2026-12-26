@@ -53,7 +53,7 @@ private:
     std::vector<std::unique_ptr<AddonGui>> addonGuis_;
 
     std::optional<unsigned> landscapeSet_;
-    std::optional<uint32_t> wildlifeMask_;
+    std::optional<uint64_t> wildlifeMask_;
     uint16_t extraWildlifeMask_ = 0;
     bool rareLandBears_ = false;
     bool editWildlife_ = false;

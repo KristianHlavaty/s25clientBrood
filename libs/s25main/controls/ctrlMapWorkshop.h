@@ -34,6 +34,8 @@ private:
     void msgEditChange(unsigned id) override;
     void msgPaintBefore() override;
     void updateOptions();
+    void setPreviewStyle(unsigned style);
+    unsigned effectiveStyle() const;
     void showStatus(const std::string& text, bool error = false);
     void selectLayer(unsigned index);
     void save();
@@ -41,6 +43,8 @@ private:
     iwMapGenerator& owner;
     std::shared_ptr<const WorldDescription> world;
     ctrlGeneratorPreview* preview;
+    // The gallery may outlive this panel. It only holds a weak reference to the preview choice.
+    const std::shared_ptr<unsigned> previewStyle = std::make_shared<unsigned>(0u);
     // At most one job and one pending edit. A pending edit invalidates any running result.
     std::future<Result> job;
     std::optional<std::chrono::steady_clock::time_point> pending;

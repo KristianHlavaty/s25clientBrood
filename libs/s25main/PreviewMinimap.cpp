@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "PreviewMinimap.h"
-#include "BroodMinimap.h"
 #include "RttrForeachPt.h"
 #include "helpers/mathFuncs.h"
 #include "lua/GameDataLoader.h"
@@ -47,10 +46,8 @@ void PreviewMinimap::setMap(const libsiedler2::ArchivItem_Map& s2map)
     else
         calcShadows(s2map.getLayer(MapLayer::Altitude));
 
-    terrain2Clr.clear();
-    broodColors.clear();
-    broodEnabled = false;
-    broodTree = broodGranite = 0;
+    colors = {};
+    style = environment::classic;
     WorldDescription worldDesc;
     GameDataLoader gdLoader(worldDesc);
     if(!gdLoader.load())
@@ -61,27 +58,15 @@ void PreviewMinimap::setMap(const libsiedler2::ArchivItem_Map& s2map)
         if(lt)
         {
             const auto& name = worldDesc.get(lt).name;
-            if(name == "greenland")
+            for(unsigned i = 0; i < colors.size(); ++i)
+                colors[i].palette = broodMinimap::paletteFor(i, name);
+            for(const TerrainDesc& ter : worldDesc.terrain)
             {
-                broodTree = broodMinimap::greenlandTree;
-                broodGranite = broodMinimap::greenlandGranite;
-            } else if(name == "wasteland")
-            {
-                broodTree = broodMinimap::wastelandTree;
-                broodGranite = broodMinimap::wastelandGranite;
-            } else if(name == "winterworld")
-            {
-                broodTree = broodMinimap::winterTree;
-                broodGranite = broodMinimap::winterGranite;
-            }
-        }
-        for(const TerrainDesc& ter : worldDesc.terrain)
-        {
-            if(ter.landscape == lt)
-            {
-                terrain2Clr[ter.s2Id] = ter.minimapColor;
-                if(broodTree != 0)
-                    broodColors[ter.s2Id] = broodMinimap::terrainColor(ter);
+                if(ter.landscape == lt && ter.s2Id < colors.front().terrain.size())
+                {
+                    for(auto& set : colors)
+                        set.terrain[ter.s2Id] = set.palette.terrainColor(ter);
+                }
             }
         }
     }
@@ -89,11 +74,12 @@ void PreviewMinimap::setMap(const libsiedler2::ArchivItem_Map& s2map)
     createMapTexture();
 }
 
-void PreviewMinimap::setBroodEnvironment(bool enabled)
+void PreviewMinimap::setBroodEnvironment(unsigned requestedStyle)
 {
-    if(broodColors.empty() || broodEnabled == enabled)
+    const unsigned next = requestedStyle < colors.size() ? colors[requestedStyle].palette.style : environment::classic;
+    if(style == next)
         return;
-    broodEnabled = enabled;
+    style = next;
     createMapTexture();
 }
 
@@ -103,16 +89,16 @@ unsigned PreviewMinimap::calcPixelColor(const MapPoint pt, const unsigned t)
     // Baum an dieser Stelle?
     unsigned char landscapeObj = objects[getMMIdx(pt)];
     if(landscapeObj >= 0xC4 && landscapeObj <= 0xC6)
-        color = varyBrightness(broodEnabled ? broodTree : TREE_COLOR, VARY_TREE_COLOR);
+        color = varyBrightness(colors[style].palette.tree, VARY_TREE_COLOR);
     // Granit an dieser Stelle?
     else if(landscapeObj == 0xCC || landscapeObj == 0xCD)
-        color = varyBrightness(broodEnabled ? broodGranite : GRANITE_COLOR, VARY_GRANITE_COLOR);
+        color = varyBrightness(colors[style].palette.granite, VARY_GRANITE_COLOR);
     // Ansonsten die jeweilige Terrainfarbe nehmen
     else
     {
         const auto id = t == 0 ? terrain1[getMMIdx(pt)] : terrain2[getMMIdx(pt)];
         // Match MapLoader for flagged terrain such as harbor sites.
-        color = broodEnabled ? broodColors[id & 0x3F] : terrain2Clr[id & 0x3F];
+        color = colors[style].terrain[id & 0x3F];
 
         // Schattierung
         const int shading = shadows[getMMIdx(pt)] - 0x40;

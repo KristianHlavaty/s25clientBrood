@@ -4,6 +4,7 @@
 
 #include "TerrainRenderer.h"
 #include "BroodWater.h"
+#include "gameData/EnvironmentStyle.h"
 #include "GlobalGameSettings.h"
 #include "Loader.h"
 #include "addons/const_addons.h"
@@ -156,7 +157,7 @@ static uint8_t channel(int value)
 
 // Scatter small flowering clusters on the private meadow copy. The common
 // ground texture and fringe stay identical across meadow boundaries.
-static void addMeadowFlowers(glArchivItem_Bitmap& texture)
+static void addMeadowFlowers(glArchivItem_Bitmap& texture, bool jungle)
 {
     using libsiedler2::ColorRGB;
     const int width = texture.getWidth(), height = texture.getHeight();
@@ -177,21 +178,23 @@ static void addMeadowFlowers(glArchivItem_Bitmap& texture)
         auto& pixel = pixels.getPixels()[pixels.calcIdx((x % width + width) % width, (y % height + height) % height)];
         pixel = libsiedler2::ColorBGRA(color, pixel.getAlpha());
     };
-    const unsigned clusters = pixels.getNumPixels() / 760u;
+    const unsigned clusters = pixels.getNumPixels() / (jungle ? 1080u : 760u);
     for(unsigned i = 0; i < clusters; ++i)
     {
         const int x = sample(width);
         const int y = sample(height);
         const bool amber = sample(3) == 0;
-        const ColorRGB petal = amber ? ColorRGB{219, 136, 68} : ColorRGB{190, 133, 186};
-        const ColorRGB tip = amber ? ColorRGB{255, 213, 132} : ColorRGB{247, 204, 242};
+        const ColorRGB petal = jungle ? (amber ? ColorRGB{236, 159, 53} : ColorRGB{208, 68, 28}) :
+                                       amber ? ColorRGB{219, 136, 68} : ColorRGB{190, 133, 186};
+        const ColorRGB tip = jungle ? ColorRGB{252, 226, 146} :
+                                     amber ? ColorRGB{255, 213, 132} : ColorRGB{247, 204, 242};
         const int count = 1 + sample(3);
         for(int bud = 0; bud < count; ++bud)
         {
             const int px = x + (bud == 0 ? 0 : (bud == 1 ? -1 : 1) * (4 + sample(6)));
             const int py = y + sample(9) - 4;
-            dot(px, py + 1, {62, 33, 58});
-            dot(px + 1, py + 1, {81, 50, 78});
+            dot(px, py + 1, jungle ? ColorRGB{32, 54, 15} : ColorRGB{62, 33, 58});
+            dot(px + 1, py + 1, jungle ? ColorRGB{63, 81, 19} : ColorRGB{81, 50, 78});
             dot(px - 1, py, petal);
             dot(px + 1, py, petal);
             if(bud == 0)
@@ -264,6 +267,7 @@ static void tintCinderRoad(glArchivItem_Bitmap& texture, LandRoadType type)
 
 void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraphics)
 {
+    const bool zerus = LOADER.usesZerus();
     terrainTextures.clear();
     edgeTextures.clear();
     roadTextures.clear();
@@ -303,7 +307,7 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
         if(broodGraphics && cur.name == "gl_meadow")
             tintMarsh(*edgeTextures[curIdx]);
         if(broodGraphics && cur.name == "gl_water")
-            brood::tintWaterEdge(*edgeTextures[curIdx]);
+            brood::tintWaterEdge(*edgeTextures[curIdx], zerus);
         if(broodGraphics && (cur.name == "gl_mountain" || cur.name == "gl_snow"))
             tintHighlands(*edgeTextures[curIdx], cur.name == "gl_snow");
         if(broodGraphics)
@@ -320,6 +324,12 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
         glArchivItem_Bitmap* image = nullptr;
         DescIdx<EdgeDesc> edge;
     };
+    // The jungle materials share a periodic relief map and meet at the same UVs.
+    Material jungle{ResourceId("ze_moss")}, fern{ResourceId("ze_fern")}, prairie{ResourceId("ze_steppe")};
+    Material sunlit{ResourceId("ze_sunlit")}, shade{ResourceId("ze_shade")};
+    Material beach{ResourceId("ze_sand")}, peat{ResourceId("ze_peat")}, plateau{ResourceId("ze_plateau")};
+    Material crag{ResourceId("ze_crag")}, highland{ResourceId("ze_high")}, summit{ResourceId("ze_peak")};
+    Material crag2{ResourceId("ze_crag2")}, crag3{ResourceId("ze_crag3")}, crag4{ResourceId("ze_crag4")};
     Material meadow{ResourceId("bro_grass")};
     Material savannah{ResourceId("bro_sav")};
     Material steppe{ResourceId("bro_step")};
@@ -357,7 +367,37 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
     {
         const TerrainDesc& cur = desc.get(curIdx);
         Material* material = nullptr;
-        if(broodGraphics && cur.edgeType)
+        if(zerus && cur.edgeType)
+        {
+            if(cur.name == "gl_meadow2")
+                material = &sunlit;
+            else if(cur.name == "gl_meadow3")
+                material = &shade;
+            else if(cur.name == "gl_meadow1" || cur.name == "gl_meadowFlowers")
+                material = &jungle;
+            else if(cur.name == "gl_savannah")
+                material = &fern;
+            else if(cur.name == "gl_steppe")
+                material = &prairie;
+            else if(cur.name == "gl_desert1" || cur.name == "gl_desert2")
+                material = &beach;
+            else if(cur.name == "gl_swamp")
+                material = &peat;
+            else if(cur.name == "gl_mountainMeadow")
+                material = &highland;
+            else if(cur.name == "gl_flatMountain")
+                material = &plateau;
+            else if(cur.name == "gl_mountain1")
+                material = &crag;
+            else if(cur.name == "gl_mountain2")
+                material = &crag2;
+            else if(cur.name == "gl_mountain3")
+                material = &crag3;
+            else if(cur.name == "gl_mountain4")
+                material = &crag4;
+            else if(cur.name == "gl_snow")
+                material = &summit;
+        } else if(broodGraphics && cur.edgeType)
         {
             if(cur.name == "ww_taiga")
                 material = &winterMaterial0;
@@ -437,7 +477,7 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
                 if(material->image)
                 {
                     material->edge = DescIdx<EdgeDesc>(static_cast<uint8_t>(edgeTextures.size()));
-                    const bool sandy = material == &sand || material == &dune || material == &dune2;
+                    const bool sandy = material == &beach || material == &sand || material == &dune || material == &dune2;
                     edgeTextures.pushBack(makeTerrainEdge(*edgeTextures[cur.edgeType], *material->image, sandy));
                 }
             }
@@ -448,7 +488,7 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
             tile.worldMappedEdge = material->edge;
             tile.textures.push_back(new_clone(*material->image));
             if(cur.name == "gl_meadowFlowers")
-                addMeadowFlowers(tile.textures.front());
+                addMeadowFlowers(tile.textures.front(), zerus);
             tile.textures.front().getTexture();
             continue;
         }
@@ -483,7 +523,10 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
         {
             if(broodGraphics)
             {
-                brood::tintWater(bmp, cur.name);
+                if(zerus && cur.kind == TerrainKind::Water)
+                    brood::water::apply(bmp, brood::water::Type::Lagoon);
+                else
+                    brood::tintWater(bmp, cur.name);
                 tintBroodWater(bmp, cur.name);
                 if(cur.name == "gl_swamp")
                     tintMarsh(bmp);
@@ -525,7 +568,18 @@ void TerrainRenderer::loadTextures(const WorldDescription& desc, bool broodGraph
                                          + "' for road in landscape '" + cur.name + "'");
             roadTextures[getFlatIndex(curIdx, i)] = LOADER.extractTexture(*texBmp, cur.roadTexDesc[i].posInTexture);
             auto& road = roadTextures[getFlatIndex(curIdx, i)];
-            if(broodGraphics && cur.name == "greenland")
+            if(zerus && cur.name == "greenland")
+                shadeTexture(*road, [i](int v) -> libsiedler2::ColorRGB {
+                    switch(i)
+                    {
+                        case LandRoadType::Normal: return {channel(v + 48), channel(v + 7), channel(v - 36)};
+                        case LandRoadType::Upgraded: return {channel(v + 36), channel(v + 29), channel(v + 12)};
+                        case LandRoadType::Mountain: return {channel(v + 48), channel(v + 32), channel(v + 10)};
+                        case LandRoadType::Boat: return {channel(v - 12), channel(v + 56), channel(v + 44)};
+                    }
+                    return {};
+                });
+            else if(broodGraphics && cur.name == "greenland")
                 tintRoad(*road, i);
             if(broodGraphics && cur.name == "wasteland")
                 tintCinderRoad(*road, i);
@@ -641,14 +695,15 @@ void TerrainRenderer::generateOpenGL(const GameWorldViewer& gwv)
 
     generateVertices(gwv);
     const WorldDescription& desc = world.getDescription();
-    const bool broodGraphics = world.getGGS().isEnabled(AddonId::BROOD_GRAPHICS);
+    const bool broodGraphics = world.getGGS().getSelection(AddonId::BROOD_GRAPHICS) == environment::brood
+                               || LOADER.usesZerus();
     loadTextures(desc, broodGraphics);
     DescriptionVector<DescIdx<EdgeDesc>, EdgeDesc> shoreline(edgeTextures.size());
 
     // The four meadow types share continuous artwork. Only draw a fringe at the outer boundary.
     const auto getEdgeType = [&](DescIdx<TerrainDesc> from, DescIdx<TerrainDesc> to) -> DescIdx<EdgeDesc> {
         const auto& src = desc.get(from);
-        if(broodGraphics && src.name.find("ww_") == 0 && terrainTextures[from].worldMappedEdge
+        if(broodGraphics && (LOADER.usesZerus() || src.name.find("ww_") == 0) && terrainTextures[from].worldMappedEdge
            && terrainTextures[to].worldMappedEdge)
             return {};
         // Wasteland pastures and dark steppe have equal priority in the base game.
@@ -675,7 +730,7 @@ void TerrainRenderer::generateOpenGL(const GameWorldViewer& gwv)
             if(!coast && edgeTextures.size() + 1 < DescIdx<EdgeDesc>::INVALID)
             {
                 coast = DescIdx<EdgeDesc>(static_cast<uint8_t>(edgeTextures.size()));
-                edgeTextures.pushBack(brood::makeShoreEdge(*edgeTextures[edge]));
+                edgeTextures.pushBack(brood::makeShoreEdge(*edgeTextures[edge], LOADER.usesZerus()));
             }
             if(coast)
                 return coast;
@@ -1072,18 +1127,17 @@ void TerrainRenderer::draw(const Position& firstPt, const Position& lastPt, cons
     RTTR_Assert(!gl_vertices.empty());
     RTTR_Assert(!borders.empty());
 
-    // Cross-fade world-mapped Winter textures using the six incident triangles
+    // Cross-fade world-mapped Winter and Zerus textures using the six incident triangles
     // at each corner. Matching UVs and weights keep the blend continuous at seams.
-    const bool blendSnow = LOADER.usesBroodWinter();
+    const bool blendGround = LOADER.usesBroodWinter() || LOADER.usesZerus();
     struct SnowVertex
     {
         float x, y, u, v, r, g, b, a;
     };
     using Id = DescIdx<TerrainDesc>;
-    DescriptionVector<std::vector<SnowVertex>, TerrainDesc> drifts(blendSnow ? terrainTextures.size() : 0),
-      baseSnow(blendSnow ? terrainTextures.size() : 0);
-    const auto& worldDesc = gwv.getWorld().getDescription();
-    auto land = [&](Id id) { return terrainTextures[id].worldMappedEdge && worldDesc.get(id).name.find("ww_") == 0; };
+    DescriptionVector<std::vector<SnowVertex>, TerrainDesc> drifts(blendGround ? terrainTextures.size() : 0),
+      baseSnow(blendGround ? terrainTextures.size() : 0);
+    auto land = [&](Id id) { return bool(terrainTextures[id].worldMappedEdge); };
     auto blend = [&](MapPoint p, Position off) {
         auto at = [&](MapPoint a, int k) { return terrain[getVertexIdx(a)][k]; };
         auto weights = [&](MapPoint a) {
@@ -1185,7 +1239,7 @@ void TerrainRenderer::draw(const Position& firstPt, const Position& lastPt, cons
             MapPoint tP = convertCoords(Position(x, y), &posOffset);
 
             auto t = terrain[getVertexIdx(tP)][0];
-            if(blendSnow)
+            if(blendGround)
                 blend(tP, posOffset);
             if(posOffset != lastOffset)
                 lastTerrain = DescIdx<TerrainDesc>();
@@ -1332,7 +1386,7 @@ void TerrainRenderer::draw(const Position& firstPt, const Position& lastPt, cons
     }
     glPopMatrix();
 
-    if(blendSnow)
+    if(blendGround)
     {
         // Replace boundary triangles with their first weighted material, then add
         // the remaining contributions. Leave coast masks and roads on top.

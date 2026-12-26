@@ -17,6 +17,7 @@
 #include "gameTypes/JobTypes.h"
 #include "gameTypes/Nation.h"
 #include "gameData/AnimalConsts.h"
+#include "gameData/Wildlife.h"
 #include <boost/filesystem/path.hpp>
 #include <array>
 #include <cstdint>
@@ -80,8 +81,8 @@ public:
     bool loadFonts();
     /// Load files required during a game
     bool loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, const std::vector<Nation>& nations,
-                         const std::vector<AddonId>& enabledAddons, std::optional<uint32_t> wildlifeMask = std::nullopt,
-                         uint16_t extraWildlifeMask = 0);
+                         const std::vector<AddonId>& enabledAddons, std::optional<uint64_t> wildlifeMask = std::nullopt,
+                         uint16_t extraWildlifeMask = 0, bool zerus = false);
     /// Load all given files with the default palette
     bool loadFiles(const std::vector<std::string>& files);
     bool loadResources(const std::vector<ResourceId>& resources);
@@ -161,12 +162,13 @@ public:
     helpers::EnumArray<AnimalAnimationSprites, Species> animal_cache;
     bool usesBroodWasteland() const { return broodWasteland_; }
     bool usesBroodWinter() const { return broodWinter_; }
-    bool usesTreeVariants() const { return usesBroodWasteland() || usesBroodWinter(); }
+    bool usesZerus() const { return extraZerusTrees_ != nullptr; }
+    bool usesTreeVariants() const { return usesBroodWasteland() || usesBroodWinter() || usesZerus(); }
     unsigned defaultWildlifeSet() const { return defaultWildlifeSet_; }
     bool usesBroodWildlife() const { return defaultWildlifeSet_ != 0; }
-    glSmartBitmap& getAnimalSprite(Species species, Direction dir, unsigned aniFrame, unsigned set = 4)
+    glSmartBitmap& getAnimalSprite(Species species, Direction dir, unsigned aniFrame, unsigned set = wildlife::setCount)
     {
-        if(set < 4 && set != defaultWildlifeSet_)
+        if(set < wildlife::setCount && set != defaultWildlifeSet_)
         {
             if(const auto& sprites = extraWildlife_[set][species])
                 return (*sprites)[dir][aniFrame];
@@ -174,9 +176,9 @@ public:
         return animal_cache[species][dir][aniFrame];
     }
     glSmartBitmap& getDeadAnimalSprite(Species species, Direction dir = Direction::West, unsigned step = broodDeathSteps - 1,
-                                       unsigned set = 4)
+                                       unsigned set = wildlife::setCount)
     {
-        if((set < 4 ? set : defaultWildlifeSet_) == 0)
+        if((set < wildlife::setCount ? set : defaultWildlifeSet_) == 0)
             return getAnimalSprite(species, Direction::West, ANIMAL_MAX_ANIMATION_STEPS, 0);
         return getAnimalSprite(species, dir, ANIMAL_MAX_ANIMATION_STEPS + step, set);
     }
@@ -202,13 +204,23 @@ public:
     // A coordinate always selects the same artwork, even after reloading or
     // drawing from fog of war. No simulation randomness or extra save fields.
     static constexpr unsigned treeVariants = 6;
-    static unsigned treeVariant(unsigned x, unsigned y, unsigned species)
+    static unsigned treeHash(unsigned x, unsigned y, unsigned species)
     {
         unsigned key = x * 73856093u ^ y * 19349663u ^ species * 83492791u;
         key ^= key >> 16;
         key *= 0x7feb352du;
         key ^= key >> 15;
-        return key % treeVariants;
+        return key;
+    }
+    static unsigned treeVariant(unsigned x, unsigned y, unsigned species)
+    {
+        return treeHash(x, y, species) % treeVariants;
+    }
+    // Six sets of 26 designs, then one short shrub for non-harvestable trees.
+    static constexpr unsigned zerusTreeCount = 26 * treeVariants;
+    static unsigned zerusTreeRow(unsigned x, unsigned y, unsigned species)
+    {
+        return species == 5 ? zerusTreeCount : treeHash(x, y, species) % zerusTreeCount;
     }
     // Some Winter maps have almost a single species. Mix the five timber crowns
     // by location, retaining the non-harvestable slot and all simulation types.
@@ -225,6 +237,8 @@ public:
     std::array<TreePoses, 9 * treeVariants> tree_cache;
     TreePoses& treePoses(unsigned type, unsigned x, unsigned y)
     {
+        if(usesZerus())
+            return treeRow(zerusTreeRow(x, y, type));
         if(usesBroodWinter() && type != 5)
             type = winterTree(x, y);
         const unsigned variant = usesTreeVariants() ? treeVariant(x, y, type) : 0;
@@ -242,7 +256,11 @@ public:
         return fat ? fat_carrier_cache[nat][dir][aniFrame] : bob_jobs_cache[nat][Job::Helper][dir][aniFrame];
     }
     /// Stone: Type, Size
-    helpers::EnumArray<std::array<glSmartBitmap, 6>, GraniteType> granite_cache;
+    using GraniteStages = std::array<glSmartBitmap, 6>;
+    helpers::EnumArray<GraniteStages, GraniteType> granite_cache;
+    static constexpr unsigned zerusQuarryCount = 6;
+    static unsigned zerusQuarryRow(unsigned x, unsigned y);
+    GraniteStages& graniteStages(GraniteType type, unsigned x, unsigned y);
     /// Grainfield: Type, Size
     helpers::MultiArray<glSmartBitmap, 2, 4> grainfield_cache;
     /// Carrier w/ ware: NormalOrFat, Ware, Direction
@@ -286,9 +304,17 @@ private:
 
     bool broodWasteland_ = false;
     bool broodWinter_ = false;
+    std::unique_ptr<TreePoses[]> extraZerusTrees_;
+    // The first two designs occupy the standard granite slots.
+    std::unique_ptr<std::array<GraniteStages, zerusQuarryCount - 2>> extraZerusQuarries_;
+    unsigned treeRowCount() const { return usesZerus() ? zerusTreeCount + 1 : 9 * treeVariants; }
+    TreePoses& treeRow(unsigned row)
+    {
+        return row < tree_cache.size() ? tree_cache[row] : extraZerusTrees_[row - tree_cache.size()];
+    }
     unsigned defaultWildlifeSet_ = 0;
-    uint32_t wildlifeMask_ = 0;
-    std::array<helpers::EnumArray<std::unique_ptr<AnimalAnimationSprites>, Species>, 4> extraWildlife_;
+    uint64_t wildlifeMask_ = 0;
+    std::array<helpers::EnumArray<std::unique_ptr<AnimalAnimationSprites>, Species>, wildlife::setCount> extraWildlife_;
     uint16_t optionalAnimalMask_ = 0;
     std::array<std::unique_ptr<AnimalAnimationSprites>, 10> optionalAnimals_;
     ITexture* previewAnimal(unsigned set, Species species, unsigned frame, std::optional<unsigned> extra);

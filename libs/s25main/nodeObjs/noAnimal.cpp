@@ -25,6 +25,11 @@
 #include <algorithm>
 
 namespace {
+bool hasAmbientSound(Species species)
+{
+    return species == Species::Duck || species == Species::Sheep;
+}
+
 auto& getAnimalRng()
 {
     static auto soundRng = helpers::getRandomGenerator();
@@ -129,7 +134,7 @@ void noAnimal::draw(DrawPoint drawPt)
             sprite(aniStep).draw(drawPt);
 
             // Bei Enten und Schafen: Soll ein Sound gespielt werden?
-            if(!extra && (species == Species::Duck || species == Species::Sheep))
+            if(hasAmbientSound(species) && set < wildlife::jungleSet)
             {
                 const unsigned now = VIDEODRIVER.getTickCount();
                 // Wurde der Soundzeitpunkt schon überschritten?
@@ -300,7 +305,7 @@ void noAnimal::walked()
             }
 
             // Bei Enten und Schafen: Soundzeitpunkt ggf. setzen
-            if((species == Species::Duck || species == Species::Sheep) && !extraWildlife())
+            if(hasAmbientSound(species) && wildlifeSet() < wildlife::jungleSet)
             {
                 const unsigned now = VIDEODRIVER.getTickCount();
                 // Wurde der Soundzeitpunkt schon überschritten?

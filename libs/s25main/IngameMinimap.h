@@ -4,7 +4,9 @@
 
 #pragma once
 
+#include "BroodMinimap.h"
 #include "Minimap.h"
+#include "gameData/DescriptionVector.h"
 #include "gameTypes/MapTypes.h"
 #include <vector>
 
@@ -33,9 +35,8 @@ class IngameMinimap : public Minimap
 
     std::vector<DrawnObject> dos;
 
-    const bool broodGreenland;
-    const bool broodWasteland;
-    const bool broodWinter;
+    const broodMinimap::Palette palette;
+    DescriptionVector<unsigned, TerrainDesc> terrainColors;
 
     /// Einzelne Dinge anzeigen oder nicht anzeigen
     bool territory; /// Länder der Spieler

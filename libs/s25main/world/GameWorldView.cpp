@@ -25,6 +25,7 @@
 #include "helpers/Range.h"
 #include "helpers/containerUtils.h"
 #include "helpers/toString.h"
+#include "nodeObjs/noGranite.h"
 #include "ogl/FontStyle.h"
 #include "ogl/glArchivItem_Bitmap.h"
 #include "ogl/glFont.h"
@@ -213,6 +214,8 @@ void GameWorldView::draw(const RoadBuildState& rb, const MapPoint selected, bool
                 const FOWObject* fowobj = gwv.getYoungestFOWObject(MapPoint(curPt));
                 if(fowobj && LOADER.usesTreeVariants() && fowobj->getType() == FoW_Type::Tree)
                     static_cast<const fowTree*>(fowobj)->drawAt(curPos, curPt);
+                else if(fowobj && fowobj->getType() == FoW_Type::Granite)
+                    static_cast<const fowGranite*>(fowobj)->drawAt(curPos, curPt);
                 else if(fowobj)
                     fowobj->draw(curPos);
             }
@@ -553,7 +556,10 @@ void GameWorldView::drawObject(const MapPoint& pt, const DrawPoint& curPos) cons
     if(!obj)
         return;
 
-    obj->draw(curPos);
+    if(obj->getType() == NodalObjectType::Granite)
+        static_cast<const noGranite*>(obj)->drawAt(curPos, pt);
+    else
+        obj->draw(curPos);
 }
 
 void GameWorldView::drawBoundaryStone(const MapPoint& pt, const DrawPoint pos, Visibility vis)

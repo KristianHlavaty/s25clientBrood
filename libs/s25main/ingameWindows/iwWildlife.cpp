@@ -13,14 +13,16 @@
 #include "ogl/glFont.h"
 #include "gameData/Wildlife.h"
 #include "mygettext/mygettext.h"
+#include <algorithm>
 #include <array>
 #include <bitset>
 #include <random>
 #include <utility>
 
 namespace {
-constexpr unsigned tab = 8, defaults = 12, all = 13, clear = 14, randomize = 15, apply = 16, cancel = 17, status = 18;
+constexpr unsigned defaults = 12, all = 13, clear = 14, randomize = 15, apply = 16, cancel = 17, status = 18;
 constexpr unsigned bears = 20, extrasTab = 21, extraFirst = 22, toggleExtras = 32;
+constexpr std::array<unsigned, wildlife::setCount> tabIds = {8, 9, 10, 11, 33};
 constexpr unsigned extrasPage = wildlife::firstExtra;
 constexpr std::array extraNames = {gettext_noop("Whooper swan"), gettext_noop("Bull moose"), gettext_noop("Badger"),
                                    gettext_noop("Red squirrel"), gettext_noop("Grey wolf"), gettext_noop("Pheasant"),
@@ -28,16 +30,19 @@ constexpr std::array extraNames = {gettext_noop("Whooper swan"), gettext_noop("B
                                    gettext_noop("Peacock")};
 static_assert(extraNames.size() == wildlife::extraSpecies.size());
 constexpr std::array sets = {gettext_noop("Original"), gettext_noop("Greenland"), gettext_noop("Wasteland"),
-                             gettext_noop("Winter")};
-constexpr const char* names[4][8] = {
+                             gettext_noop("Winter"), gettext_noop("Jungle")};
+static_assert(sets.size() == tabIds.size());
+constexpr const char* names[wildlife::setCount][8] = {
   {gettext_noop("Polar bear"), gettext_noop("White rabbit"), gettext_noop("Grey rabbit"), gettext_noop("Fox"),
    gettext_noop("Stag"), gettext_noop("Deer"), gettext_noop("Duck"), gettext_noop("Sheep")},
   {"Horn Bastion", "Ghost Whisker", "Ember Toad", "Reef Sail", "Coral Buck", "Copper Crane", "Lantern Float", "Moss Shag"},
   {"Husk Crusher", "Moon Spring", "Brood Bulb", "Vane Stalker", "Stilt Harvester", "Velvet Grazer", "Hookbill", "Furnace Slug"},
   {"Feathered Ice T. rex", "Lantern Mouse", "Frost Ant", "Crest Roadrunner", "Hoarfrost Elk", "Rose Flamingo",
-   "Ribbon Neck", "Masked Raccoon"}};
+   "Ribbon Neck", "Masked Raccoon"},
+  {"Saltwater crocodile", "Sunlit tree frog", "Coconut crab", "Black panther", "Okapi", "Secretarybird",
+   "Spectacled caiman", "Giant pangolin"}};
 
-uint32_t bit(unsigned set, unsigned animal)
+uint64_t bit(unsigned set, unsigned animal)
 {
     return wildlife::bit(static_cast<Species>(animal), set);
 }
@@ -69,9 +74,11 @@ private:
                                : LOADER.getWildlifePreview(page, static_cast<Species>(index), frame))
         {
             // Fixed offsets keep each 64px atlas cell centered across all eight walking frames.
-            constexpr int centerY[3][8] = {{43, 44, 44, 43, 37, 41, 45, 43},
+            constexpr int centerY[][8] = {{43, 44, 44, 43, 37, 41, 45, 43},
                                            {41, 44, 44, 43, 38, 40, 43, 44},
-                                           {41, 44, 44, 40, 38, 41, 43, 42}};
+                                           {41, 44, 44, 40, 38, 41, 43, 42},
+                                           {45, 45, 45, 44, 39, 41, 46, 43}};
+            static_assert(std::size(centerY) + 1 == wildlife::setCount);
             const auto size = image->getSize();
             constexpr int extraCenterY[] = {41, 37, 44, 43, 42, 43, 42, 42, 45, 42};
             const int midY = extra ? extraCenterY[index] * 2
@@ -88,7 +95,12 @@ private:
         const bool water = (extra ? wildlife::extraSpecies[index] : static_cast<Species>(index)) == Species::Duck;
         const auto* habitat = water ? _("Water") : _("Land");
         if(!extra && static_cast<Species>(index) == Species::PolarBear)
-            habitat = picker_.rareLandBears_ && getCheck() ? _("Snow + rare land") : _("Snow");
+        {
+            if(page == wildlife::jungleSet)
+                habitat = picker_.rareLandBears_ ? _("Rare land") : _("Enable rare land");
+            else
+                habitat = picker_.rareLandBears_ && getCheck() ? _("Snow + rare land") : _("Snow");
+        }
         SmallFont->draw(pos + DrawPoint(center, 99), habitat, FontStyle::CENTER | FontStyle::VCENTER, COLOR_GREY, width);
     }
 
@@ -100,10 +112,10 @@ iwWildlife::iwWildlife(Mask selection, unsigned defaultSet, bool rareLandBears, 
       selection_(selection), defaultSet_(defaultSet), page_(defaultSet), rareLandBears_(rareLandBears),
       extras_(extras), apply_(std::move(onApply))
 {
-    if(selection_ && *selection_)
+    if(selection_ && (*selection_ & wildlife::allSets))
     {
         page_ = 0;
-        while((*selection_ & (0xFFu << (8 * page_))) == 0)
+        while((*selection_ & (uint64_t{0xFF} << (8 * page_))) == 0)
             ++page_;
     }
     if(extras_)
@@ -111,9 +123,9 @@ iwWildlife::iwWildlife(Mask selection, unsigned defaultSet, bool rareLandBears, 
     setIwSize(Extent(620, 390));
     moveToCenter();
     const DrawPoint origin(contentOffset);
-    for(unsigned i = 0; i < 4; ++i)
-        addTextButton(tab + i, origin + DrawPoint(12 + i * 120, 10), Extent(116, 26), TextureColor::Grey, "", NormalFont);
-    addTextButton(extrasTab, origin + DrawPoint(492, 10), Extent(116, 26), TextureColor::Grey, "", NormalFont);
+    for(unsigned i = 0; i <= extrasPage; ++i)
+        addTextButton(i == extrasPage ? extrasTab : tabIds[i], origin + DrawPoint(12 + i * 100, 10), Extent(96, 26),
+                      TextureColor::Grey, "", SmallFont);
     for(unsigned i = 0; i < extraNames.size(); ++i)
         addCtrl(std::make_unique<AnimalButton>(*this, extraFirst + i,
                                               origin + DrawPoint(12 + (i % 5) * 120, 42 + (i / 5) * 116)));
@@ -142,14 +154,15 @@ iwWildlife::~iwWildlife()
     LOADER.clearWildlifePreviews();
 }
 
-uint32_t iwWildlife::effectiveMask() const
+uint64_t iwWildlife::effectiveMask() const
 {
-    return selection_.value_or(0xFFu << (8 * defaultSet_));
+    return selection_.value_or(uint64_t{0xFF} << (8 * defaultSet_));
 }
 
 void iwWildlife::sync(Mask selection, unsigned defaultSet, bool rareLandBears, uint16_t extras)
 {
-    if(!apply_)
+    if(!apply_ && (selection_ != selection || defaultSet_ != defaultSet || rareLandBears_ != rareLandBears
+                   || extras_ != extras))
     {
         extras_ = extras;
         selection_ = selection;
@@ -161,10 +174,10 @@ void iwWildlife::sync(Mask selection, unsigned defaultSet, bool rareLandBears, u
 
 void iwWildlife::refresh()
 {
-    const uint32_t mask = effectiveMask();
-    for(unsigned i = 0; i < 4; ++i)
+    const uint64_t mask = effectiveMask();
+    for(unsigned i = 0; i < sets.size(); ++i)
     {
-        auto* button = getCtrl<ctrlTextButton>(tab + i);
+        auto* button = getCtrl<ctrlTextButton>(tabIds[i]);
         const auto count = std::bitset<8>(mask >> (i * 8)).count();
         button->setText(std::string(_(sets[i])) + " (" + std::to_string(count) + ")");
         button->setChecked(i == page_);
@@ -201,11 +214,17 @@ void iwWildlife::refresh()
     toggle->setEnabled(apply_ && bearSelected);
     toggle->setChecked(rareLandBears_);
     toggle->setTexture(rareLandBears_ ? TextureColor::Green2 : TextureColor::Grey);
-    toggle->setText(rareLandBears_ ? _("Rare bears on land (on)") : _("Rare bears on land (off)"));
-    toggle->setTooltip(bearSelected ? _("Applies to all selected polar bear variants.\n"
+    const auto crocodile = wildlife::bit(Species::PolarBear, wildlife::jungleSet);
+    if((mask & crocodile) && wildlife::enabled(mask & ~crocodile, Species::PolarBear))
+        toggle->setText(rareLandBears_ ? _("Rare bears & crocs (on)") : _("Rare bears & crocs (off)"));
+    else if(mask & crocodile)
+        toggle->setText(rareLandBears_ ? _("Rare crocs on land (on)") : _("Rare crocs on land (off)"));
+    else
+        toggle->setText(rareLandBears_ ? _("Rare bears on land (on)") : _("Rare bears on land (off)"));
+    toggle->setTooltip(bearSelected ? _("Crocodiles and polar bears normally need snow. Enable rare land spawns here.\n"
                                          "One per 50 starting animals, at least one where possible.\n"
                                          "2% chance per tree spawn.")
-                                    : _("Select a polar bear variant first."));
+                                    : _("Select a polar bear variant or saltwater crocodile first."));
     std::string text;
     if(!selection_ && extras_)
         text = std::string(_("Environment + ")) + std::to_string(extraCount)
@@ -217,7 +236,8 @@ void iwWildlife::refresh()
     else if(!rareLandBears_ && !wildlife::chooseSpecies(mask, Species::RabbitWhite, 0, extras_))
         text = _("Requires suitable snow or water.");
     else
-        text = std::to_string(std::bitset<32>(mask).count() + extraCount) + _(" selected. Custom wildlife.");
+        text = std::to_string(std::bitset<8 * wildlife::setCount>(mask).count() + extraCount)
+               + _(" selected. Custom wildlife.");
     getCtrl<ctrlBaseText>(status)->setText(text);
 }
 
@@ -225,8 +245,9 @@ void iwWildlife::msgButtonClick(unsigned id)
 {
     if(shouldBeClosed())
         return;
-    if(id >= tab && id < defaults)
-        page_ = id - tab;
+    const auto tab = std::find(tabIds.begin(), tabIds.end(), id);
+    if(tab != tabIds.end())
+        page_ = static_cast<unsigned>(tab - tabIds.begin());
     else if(id == extrasTab)
         page_ = extrasPage;
     else if(id == cancel)
@@ -237,7 +258,7 @@ void iwWildlife::msgButtonClick(unsigned id)
         extras_ = extras_ == GlobalGameSettings::allExtraWildlife ? 0 : GlobalGameSettings::allExtraWildlife;
     else if(id >= extraFirst && id < extraFirst + extraNames.size() && page_ == extrasPage)
         extras_ ^= static_cast<uint16_t>(1u << (id - extraFirst));
-    else if(id < tab && page_ != extrasPage)
+    else if(id < 8 && page_ != extrasPage)
         selection_ = effectiveMask() ^ bit(page_, id);
     else if(id == defaults)
     {
@@ -247,7 +268,7 @@ void iwWildlife::msgButtonClick(unsigned id)
         page_ = defaultSet_;
     } else if(id == all)
     {
-        selection_ = UINT32_MAX;
+        selection_ = wildlife::allSets;
         extras_ = GlobalGameSettings::allExtraWildlife;
     } else if(id == clear)
     {
@@ -256,8 +277,8 @@ void iwWildlife::msgButtonClick(unsigned id)
     } else if(id == randomize)
     {
         // Only the host rolls. Send the actual mask, never an RNG seed.
-        std::mt19937 rng(std::random_device{}());
-        selection_ = rng();
+        std::mt19937_64 rng(std::random_device{}());
+        selection_ = rng() & wildlife::allSets;
         extras_ = static_cast<uint16_t>(rng() & GlobalGameSettings::allExtraWildlife);
         if(!wildlife::chooseSpecies(*selection_, Species::RabbitWhite, 0))
             *selection_ |= wildlife::bit(Species::RabbitWhite, page_ == extrasPage ? defaultSet_ : page_);

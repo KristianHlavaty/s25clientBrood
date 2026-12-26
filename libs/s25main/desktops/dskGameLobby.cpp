@@ -36,7 +36,6 @@
 #include "ingameWindows/iwMsgbox.h"
 #include "ingameWindows/iwPlayerColor.h"
 #include "ingameWindows/iwPortrait.h"
-#include "ingameWindows/iwWildlife.h"
 #include "lua/LuaInterfaceSettings.h"
 #include "network/GameClient.h"
 #include "ogl/FontStyle.h"
@@ -980,7 +979,7 @@ void dskGameLobby::updateGGS()
     // An Server ĂĽbermitteln
     lobbyController->changeGlobalGameSettings(ggs);
     if(auto* preview = getCtrl<ctrlPreviewMinimap>(ID_miniMap))
-        preview->setBroodEnvironment(ggs.isEnabled(AddonId::BROOD_GRAPHICS));
+        preview->setBroodEnvironment(ggs.getSelection(AddonId::BROOD_GRAPHICS));
 }
 
 void dskGameLobby::changeTeam(const unsigned player, const Team team)
@@ -1111,16 +1110,10 @@ void dskGameLobby::CI_PlayersSwapped(const unsigned player1, const unsigned play
 
 void dskGameLobby::CI_GGSChanged(const GlobalGameSettings& /*ggs*/)
 {
-    if(auto* picker = dynamic_cast<iwWildlife*>(WINDOWMANAGER.getTopMostWindow()))
-    {
-        const auto& settings = gameLobby_->getSettings();
-        picker->sync(settings.wildlifeMask, settings.isEnabled(AddonId::BROOD_GRAPHICS) ? wildlifeSet_ : 0u,
-                     settings.rareLandBears, settings.extraWildlifeMask);
-    }
     const GlobalGameSettings& ggs = gameLobby_->getSettings();
 
     if(auto* preview = getCtrl<ctrlPreviewMinimap>(ID_miniMap))
-        preview->setBroodEnvironment(ggs.isEnabled(AddonId::BROOD_GRAPHICS));
+        preview->setBroodEnvironment(ggs.getSelection(AddonId::BROOD_GRAPHICS));
 
     getCtrl<ctrlComboBox>(ID_cbSpeed)->setSelection(static_cast<unsigned short>(ggs.speed));
     getCtrl<ctrlComboBox>(ID_cbGoals)->setSelection(static_cast<unsigned short>(ggs.objective));

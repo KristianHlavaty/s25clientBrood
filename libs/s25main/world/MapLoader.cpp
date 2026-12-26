@@ -494,7 +494,7 @@ bool isOpenForWildlife(const GameWorldBase& world, MapPoint pt)
     return type == NodalObjectType::Nothing || type == NodalObjectType::Environment || type == NodalObjectType::Tree;
 }
 
-void placeCustomWildlife(GameWorldBase& world, const libsiedler2::ArchivItem_Map& map, uint32_t mask)
+void placeCustomWildlife(GameWorldBase& world, const libsiedler2::ArchivItem_Map& map, uint64_t mask)
 {
     // With no explicit base mask, this helper is also used to place one
     // fallback bear after the authored animals have already been spawned.

@@ -12,7 +12,7 @@
 class iwWildlife final : public IngameWindow
 {
 public:
-    using Mask = std::optional<uint32_t>;
+    using Mask = std::optional<uint64_t>;
     using Apply = std::function<void(Mask, bool, uint16_t)>;
     iwWildlife(Mask selection, unsigned defaultSet, bool rareLandBears, uint16_t extras, Apply apply);
     ~iwWildlife() override;
@@ -22,7 +22,7 @@ private:
     class AnimalButton;
     void msgButtonClick(unsigned id) override;
     void refresh();
-    uint32_t effectiveMask() const;
+    uint64_t effectiveMask() const;
 
     Mask selection_;
     unsigned defaultSet_, page_;

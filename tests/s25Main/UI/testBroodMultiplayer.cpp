@@ -45,7 +45,7 @@ BOOST_AUTO_TEST_CASE(BroodTwoProcessMultiplayer)
 {
     const char* role = std::getenv("RTTR_MP_ROLE");
     if(!role) { BOOST_TEST_MESSAGE("Opt-in: run run_multiplayer_v18.py"); return; }
-    const bool broodGraphics = std::getenv("RTTR_MP_BROOD_GRAPHICS") != nullptr;
+    const unsigned graphics = std::getenv("RTTR_MP_ZERUS") ? 2u : std::getenv("RTTR_MP_BROOD_GRAPHICS") ? 1u : 0u;
     const bool bears = std::getenv("RTTR_MP_LAND_BEARS") != nullptr;
     const auto* wildlife = std::getenv("RTTR_MP_WILDLIFE");
     const auto* extras = std::getenv("RTTR_MP_EXTRA_WILDLIFE");
@@ -96,10 +96,10 @@ BOOST_AUTO_TEST_CASE(BroodTwoProcessMultiplayer)
                     auto ggs=lobby->getSettings();ggs.speed=GameSpeed::VeryFast;ggs.startWares=StartWares::ALot;
                     ggs.objective=GameObjective::None;ggs.randomStartPosition=false;
                     if(std::getenv("RTTR_MP_ADDONS")) for(auto addon:{AddonId::WINE,AddonId::LEATHER,AddonId::CHARBURNER,AddonId::CATAPULT_GRAPHICS}) ggs.setSelection(addon,1);
-                    ggs.setSelection(AddonId::BROOD_GRAPHICS, broodGraphics ? 1u : 0u);
+                    ggs.setSelection(AddonId::BROOD_GRAPHICS, graphics);
                     ggs.extraWildlifeMask = static_cast<uint16_t>(extraMask);
                     if(wildlife)
-                        ggs.wildlifeMask = static_cast<uint32_t>(std::stoul(wildlife, nullptr, 0));
+                        ggs.wildlifeMask = std::stoull(wildlife, nullptr, 0);
                     if(bears)
                     {
                         ggs.rareLandBears = true;
@@ -117,11 +117,11 @@ BOOST_AUTO_TEST_CASE(BroodTwoProcessMultiplayer)
             if(!started) {
                 BOOST_REQUIRE(observer.game);
                 BOOST_TEST(observer.game->ggs_.extraWildlifeMask == extraMask);
-                BOOST_TEST(observer.game->ggs_.isEnabled(AddonId::BROOD_GRAPHICS) == broodGraphics);
+                BOOST_TEST(observer.game->ggs_.getSelection(AddonId::BROOD_GRAPHICS) == graphics);
                 if(wildlife)
                 {
                     BOOST_REQUIRE(observer.game->ggs_.wildlifeMask.has_value());
-                    BOOST_TEST(*observer.game->ggs_.wildlifeMask == std::stoul(wildlife, nullptr, 0));
+                    BOOST_TEST(*observer.game->ggs_.wildlifeMask == std::stoull(wildlife, nullptr, 0));
                 }
                 if(bears)
                 {

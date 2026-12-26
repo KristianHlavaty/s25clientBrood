@@ -19,14 +19,17 @@ uint8_t Savegame::getLatestMinorVersion() const
     // 4.2: Explicit wildlife selection alters spawning and must be understood by the reader.
     // 4.3: Rare land bears change movement and spawning even with the default wildlife set.
     // 4.4: Extra animals alter spawning and require support for the new appearances.
-    return 4;
+    // 4.5: A Jungle selection can change which species spawn, even outside Greenland.
+    return 5;
 }
 
 uint8_t Savegame::getWriteMinorVersion() const
 {
     // Keep default matches readable by v35. An explicit empty selection also changes simulation.
-    if(ggs.extraWildlifeMask & GlobalGameSettings::allExtraWildlife)
+    if(ggs.jungleWildlifeMask())
         return getLatestMinorVersion();
+    if(ggs.extraWildlifeMask & GlobalGameSettings::allExtraWildlife)
+        return 4;
     if(ggs.rareLandBears)
         return 3;
     return ggs.wildlifeMask ? 2 : 1;

@@ -80,8 +80,8 @@ static T convertChecked(libsiedler2::ArchivItem* item)
 struct Loader::WildlifePreviews
 {
     using Frames = std::array<std::unique_ptr<glArchivItem_Bitmap_Raw>, ANIMAL_MAX_ANIMATION_STEPS>;
-    std::array<helpers::EnumArray<Frames, Species>, 4> frames;
-    std::array<helpers::EnumArray<bool, Species>, 4> attempted{};
+    std::array<helpers::EnumArray<Frames, Species>, wildlife::setCount> frames;
+    std::array<helpers::EnumArray<bool, Species>, wildlife::setCount> attempted{};
     std::array<Frames, 10> optionalFrames;
     std::array<bool, 10> optionalAttempted{};
     libsiedler2::Archiv original;
@@ -469,6 +469,8 @@ void Loader::loadDummyMapFiles()
     };
     broodWasteland_ = false;
     broodWinter_ = false;
+    extraZerusTrees_.reset();
+    extraZerusQuarries_.reset();
     defaultWildlifeSet_ = 0;
     wildlifeMask_ = 0;
     optionalAnimalMask_ = 0;
@@ -519,6 +521,10 @@ namespace {
 using PaletteRamp = std::array<libsiedler2::ColorRGB, 8>;
 constexpr PaletteRamp green = {{{0, 63, 23}, {7, 87, 23}, {15, 111, 19}, {39, 135, 27},
                              {75, 159, 43}, {115, 183, 63}, {155, 207, 87}, {203, 235, 115}}};
+constexpr PaletteRamp jungle = {{{12, 39, 17}, {15, 58, 18}, {27, 84, 23}, {46, 111, 22},
+                                {78, 136, 25}, {116, 159, 37}, {158, 186, 55}, {205, 217, 96}}};
+constexpr PaletteRamp jungleStone = {{{35, 39, 35}, {55, 63, 55}, {87, 86, 74}, {115, 103, 87},
+                                     {135, 123, 107}, {159, 147, 131}, {199, 191, 175}, {219, 211, 199}}};
 constexpr PaletteRamp winterFoliage = {{{49, 49, 72}, {69, 66, 87}, {87, 91, 112}, {106, 125, 141},
                                        {135, 158, 169}, {170, 192, 204}, {210, 221, 235}, {246, 250, 255}}};
 constexpr PaletteRamp plum = {{{52, 28, 54}, {75, 40, 74}, {101, 55, 94}, {129, 72, 108},
@@ -620,9 +626,17 @@ constexpr helpers::EnumArray<ResourceId, Species> ashWildlifeSheets{
 constexpr helpers::EnumArray<ResourceId, Species> frostWildlifeSheets{
   {"bro_icefaun0", "bro_icefaun1", "bro_icefaun2", "bro_icefaun3",
    "bro_icefaun4", "bro_icefaun5", "bro_icefaun6", "bro_icefaun7"}};
+constexpr helpers::EnumArray<ResourceId, Species> jungleWildlifeSheets{
+  {"bro_jngfaun0", "bro_jngfaun1", "bro_jngfaun2", "bro_jngfaun3",
+   "bro_jngfaun4", "bro_jngfaun5", "bro_jngfaun6", "bro_jngfaun7"}};
+
 const ResourceId& wildlifeSheet(unsigned set, Species species)
 {
-    return (set == 3 ? frostWildlifeSheets : set == 2 ? ashWildlifeSheets : wildlifeSheets)[species];
+    // The original set at index zero is drawn from the map archive.
+    constexpr std::array sheets{&wildlifeSheets, &ashWildlifeSheets, &frostWildlifeSheets, &jungleWildlifeSheets};
+    static_assert(sheets.size() + 1 == wildlife::setCount);
+    RTTR_Assert(set > 0 && set < wildlife::setCount);
+    return (*sheets[set - 1])[species];
 }
 
 constexpr std::array<ResourceId, 10> optionalSheets{
@@ -742,7 +756,7 @@ void Loader::clearWildlifePreviews()
 
 ITexture* Loader::getWildlifePreview(unsigned set, Species species, unsigned frame)
 {
-    if(set >= 4 || rttr::enumCast(species) >= 8)
+    if(set >= wildlife::setCount || rttr::enumCast(species) >= 8)
         return nullptr;
     return previewAnimal(set, species, frame, std::nullopt);
 }
@@ -824,8 +838,8 @@ ITexture* Loader::previewAnimal(unsigned set, Species species, unsigned frame, s
  *  @return @p true on success
  */
 bool Loader::loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, const std::vector<Nation>& nations,
-                             const std::vector<AddonId>& enabledAddons, std::optional<uint32_t> wildlifeMask,
-                             uint16_t extraWildlifeMask)
+                             const std::vector<AddonId>& enabledAddons, std::optional<uint64_t> wildlifeMask,
+                             uint16_t extraWildlifeMask, bool zerus)
 {
     if(std::any_of(nations.begin(), nations.end(), [](Nation nation) { return !IsSupportedNation(nation); }))
         return false;
@@ -886,13 +900,23 @@ bool Loader::loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, co
     map_gfx = &getArchive(mapId);
     broodWasteland_ = false;
     broodWinter_ = false;
+    extraZerusTrees_.reset();
+    extraZerusQuarries_.reset();
     defaultWildlifeSet_ = 0;
     broodEnvironment_.clear();
     broodObjects_.clear();
-    const bool brood = !isWinterGFX && helpers::contains(enabledAddons, AddonId::BROOD_GRAPHICS);
-    const bool frost = isWinterGFX && mapId == "map_2_z" && helpers::contains(enabledAddons, AddonId::BROOD_GRAPHICS);
-    if(!wildlifeMask && (frost || (brood && (mapId == "map_0_z" || mapId == "map_1_z"))))
-        defaultWildlifeSet_ = frost ? 3 : mapId == "map_1_z" ? 2 : 1;
+    const bool jungleMap = zerus && !isWinterGFX && mapId == "map_0_z";
+    const bool brood = !zerus && !isWinterGFX && helpers::contains(enabledAddons, AddonId::BROOD_GRAPHICS);
+    const bool frost = !zerus && isWinterGFX && mapId == "map_2_z" && helpers::contains(enabledAddons, AddonId::BROOD_GRAPHICS);
+    if(!wildlifeMask)
+    {
+        if(jungleMap)
+            defaultWildlifeSet_ = wildlife::jungleSet;
+        else if(frost)
+            defaultWildlifeSet_ = 3;
+        else if(brood && (mapId == "map_0_z" || mapId == "map_1_z"))
+            defaultWildlifeSet_ = mapId == "map_1_z" ? 2 : 1;
+    }
     optionalAnimalMask_ = extraWildlifeMask;
     for(unsigned i = 0; i < optionalSheets.size(); ++i)
     {
@@ -904,8 +928,8 @@ bool Loader::loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, co
         if(!sheet || sheet->getWidth() != wildlifeFrames * wildlifeCell || sheet->getHeight() != 6 * wildlifeCell)
             return false;
     }
-    wildlifeMask_ = wildlifeMask.value_or(0xFFu << (8 * defaultWildlifeSet_));
-    for(unsigned set = 1; set < 4; ++set)
+    wildlifeMask_ = wildlifeMask.value_or(uint64_t{0xFF} << (8 * defaultWildlifeSet_));
+    for(unsigned set = 1; set < wildlife::setCount; ++set)
     {
         for(const auto species : helpers::EnumRange<Species>{})
         {
@@ -939,54 +963,79 @@ bool Loader::loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, co
                 addObject("wine_bobs", wineaddon::bobIndex[type] + stage, vine);
     }
 
-    if(frost || (brood && mapId == "map_1_z"))
+    if(jungleMap || frost || (brood && mapId == "map_1_z"))
     {
-        const ResourceId sheetId = frost ? ResourceId("frost_grow") : ResourceId("char_grow");
-        if(!load(sheetId, pal5))
+        const ResourceId sheetId = jungleMap ? ResourceId("zerus_grow") :
+                                   frost ? ResourceId("frost_grow") : ResourceId("char_grow");
+        // Zerus copies all its cells into owned sprites. Release the large source sheet after slicing.
+        libsiedler2::Archiv jungleSheet;
+        if(jungleMap ? !load(jungleSheet, sheetId, pal5) : !load(sheetId, pal5))
             return false;
-        const auto* sheet = getImageN(sheetId, 0);
-        // The first 195 cells retain the original sprite order. Five more sets of trees follow.
-        constexpr unsigned width = 96, height = 88, columns = 30;
-        if(!sheet || sheet->getWidth() != columns * width || sheet->getHeight() != 29 * height)
+        const auto* sheet = jungleMap ? dynamic_cast<const glArchivItem_Bitmap*>(jungleSheet.get(0))
+                                      : getImageN(sheetId, 0);
+        // Nine tree rows and 60 props occupy cells 0..194. Extra tree rows follow in groups of 15.
+        constexpr unsigned width = 96, height = 88;
+        const unsigned columns = jungleMap ? 40 : 30;
+        const unsigned rows = jungleMap ? 61 : 29;
+        if(!sheet || sheet->getWidth() != columns * width || sheet->getHeight() != rows * height)
             return false;
-        const auto& foliage = frost ? winterFoliage : amber;
+        if(jungleMap)
+            extraZerusTrees_ = std::make_unique<TreePoses[]>(zerusTreeCount + 1 - tree_cache.size());
+        const auto& foliage = jungleMap ? jungle : frost ? winterFoliage : amber;
         broodWinter_ = frost;
-        broodWasteland_ = !frost;
+        broodWasteland_ = !frost && !jungleMap;
         broodEnvironment_.resize(662);
-        auto cell = [&](unsigned index) {
+        auto cell = [&](unsigned index, bool quarry = false) {
             libsiedler2::PixelBufferBGRA pixels(width, height);
             auto image = std::make_unique<glArchivItem_Bitmap_Raw>();
             if(sheet->print(pixels, nullptr, 0, 0, index % columns * width, index / columns * height, width, height)
                || image->create(pixels))
                 throw std::runtime_error("Invalid Brood plant sheet");
-            image->setNx(30);
-            image->setNy(68);
+            // The six Zerus formations have wider bases than the trees.
+            image->setNx(quarry ? 48 : 30);
+            image->setNy(quarry ? 66 : 68);
             return image;
         };
         auto install = [&](unsigned id, unsigned index, unsigned shadow) {
-            auto image = cell(index);
+            auto image = cell(index, jungleMap && id >= 516 && id < 528);
             broodEnvironment_[shadow] = MakeProjectedShadow(*image, pal5);
             broodEnvironment_[id] = std::move(image);
         };
         for(unsigned i = 0; i < 135; ++i)
             install(200 + i, i, 350 + i);
-        for(unsigned row = 9; row < tree_cache.size(); ++row)
+        for(unsigned row = 9; row < treeRowCount(); ++row)
         {
             for(unsigned pose = 0; pose < 15; ++pose)
             {
                 auto image = cell(195 + (row - 9) * 15 + pose);
-                auto& sprite = tree_cache[row][pose];
+                auto& sprite = treeRow(row)[pose];
                 sprite.reset();
                 sprite.addShadow(MakeProjectedShadow(*image, pal5));
                 sprite.add(std::move(image));
             }
+        }
+        if(jungleMap)
+        {
+            // A and C are in the usual granite slots. F, G, I and J follow the last shrub pose.
+            extraZerusQuarries_ = std::make_unique<std::array<GraniteStages, zerusQuarryCount - 2>>();
+            unsigned quarryCell = 2415;
+            for(auto& stages : *extraZerusQuarries_)
+                for(auto& sprite : stages)
+                {
+                    auto image = cell(quarryCell++, true);
+                    sprite.addShadow(MakeProjectedShadow(*image, pal5));
+                    sprite.add(std::move(image));
+                }
         }
         unsigned index = 135;
         for(unsigned id = 500; id <= 559; ++id)
         {
             if((id >= 528 && id <= 530) || (id >= 547 && id <= 549))
                 continue;
-            install(id, index++, id + 100);
+            // Keep the shared atlas layout, but use the map's original fields and shadows in Jungle.
+            if(!jungleMap || id < 532 || id > 541)
+                install(id, index, id + 100);
+            ++index;
         }
         for(unsigned id : {20u, 22u})
         {
@@ -1004,7 +1053,8 @@ bool Loader::loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, co
         };
         for(unsigned id = 0; id <= 12; id += 2)
             if(auto* src = dynamic_cast<glArchivItem_Bitmap*>(getArchive("mis1bobs").get(id)))
-                if(auto image = tintEnvironment(*src, frost ? foliage : volcanic, SpriteKind::Spire))
+                if(auto image = tintEnvironment(*src, jungleMap ? jungleStone : frost ? foliage : volcanic,
+                                                SpriteKind::Spire))
                     broodObjects_[{ResourceId("mis1bobs"), id}] = std::move(image);
         for(unsigned id : {2u, 4u, 6u})
             scorch("mis2bobs", id);
@@ -1016,6 +1066,27 @@ bool Loader::loadFilesAtGame(const std::string& mapGfxPath, bool isWinterGFX, co
     isWinterGFX_ = isWinterGFX;
 
     return true;
+}
+
+unsigned Loader::zerusQuarryRow(unsigned x, unsigned y)
+{
+    // One predominant formation per 16-tile region. Offset the edges by up to
+    // two nodes and allow one in five deposits to draw from the full palette.
+    const unsigned local = treeHash(x, y, 91);
+    if(local % 5 == 0)
+        return (local / 5) % zerusQuarryCount;
+    const unsigned regionX = (x + 6 + (local >> 8) % 5) / 16;
+    const unsigned regionY = (y + 6 + (local >> 16) % 5) / 16;
+    return treeHash(regionX, regionY, 31) % zerusQuarryCount;
+}
+
+Loader::GraniteStages& Loader::graniteStages(GraniteType type, unsigned x, unsigned y)
+{
+    if(!extraZerusQuarries_)
+        return granite_cache[type];
+
+    const auto row = zerusQuarryRow(x, y);
+    return row < 2 ? granite_cache[static_cast<GraniteType>(row)] : (*extraZerusQuarries_)[row - 2];
 }
 
 bool Loader::loadFiles(const std::vector<std::string>& files)
@@ -1079,7 +1150,7 @@ void Loader::fillCaches()
                 frame.reset();
         // A custom selection keeps the original sprites for legacy/scripted animals.
         // On default maps the single active set still uses the original cache.
-        for(unsigned set = 1; set < 4; ++set)
+        for(unsigned set = 1; set < wildlife::setCount; ++set)
         {
             auto& extra = extraWildlife_[set][species];
             extra.reset();
@@ -1109,7 +1180,7 @@ void Loader::fillCaches()
                 if(ANIMALCONSTS[species].shadow_id)
                 {
                     if(species == Species::Duck)
-                        // Ente Sonderfall, da gibts nur einen Schatten fÄ‚Ä˝r jede Richtung!
+                        // Ente Sonderfall, da gibts nur einen Schatten fĂ„â€šĂ„Ëťr jede Richtung!
                         bmp.addShadow(getMapImage(ANIMALCONSTS[species].shadow_id));
                     else
                         // ansonsten immer pro Richtung einen Schatten
@@ -1214,7 +1285,7 @@ void Loader::fillCaches()
         {
             for(const auto aniStep : helpers::range(8))
             {
-                // Flaggentyp berÄ‚Ä˝cksichtigen
+                // Flaggentyp berĂ„â€šĂ„Ëťcksichtigen
                 int nr = aniStep + 100 + 20 * rttr::enumCast(type);
 
                 glSmartBitmap& bmp = flag_cache[nation][type][aniStep];
@@ -1378,8 +1449,8 @@ void Loader::fillCaches()
 
     if(usesTreeVariants())
     {
-        for(unsigned row = 9; row < tree_cache.size(); ++row)
-            for(auto& sprite : tree_cache[row])
+        for(unsigned row = 9; row < treeRowCount(); ++row)
+            for(auto& sprite : treeRow(row))
                 stp->add(sprite);
     }
 
@@ -1398,6 +1469,11 @@ void Loader::fillCaches()
             stp->add(bmp);
         }
     }
+
+    if(extraZerusQuarries_)
+        for(auto& stages : *extraZerusQuarries_)
+            for(auto& sprite : stages)
+                stp->add(sprite);
 
     // Grainfields
     for(const auto type : helpers::range(2))
@@ -1571,6 +1647,7 @@ void Loader::fillCaches()
                 if(!broodEnvironment_.empty())
                 {
                     if(auto tinted = tintEnvironment(*frame,
+                                                     usesZerus()          ? jungle :
                                                      usesBroodWinter()    ? winterFoliage :
                                                      usesBroodWasteland() ? amber :
                                                                             teal,

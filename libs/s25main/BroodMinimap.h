@@ -4,21 +4,79 @@
 
 #pragma once
 
+#include "gameData/EnvironmentStyle.h"
+#include "gameData/MinimapConsts.h"
 #include "gameData/TerrainDesc.h"
 
 // Use a higher contrast than the main view at minimap scale. Leave lava,
 // unknown terrain and the shared landscape descriptors untouched.
 namespace broodMinimap {
-constexpr unsigned greenlandTree = 0xFF482344;
-constexpr unsigned greenlandGranite = 0xFFBCAABC;
-constexpr unsigned winterTree = 0xFF355260;
-constexpr unsigned winterGranite = 0xFF51405F;
-constexpr unsigned wastelandTree = 0xFF482E26;
-constexpr unsigned wastelandGranite = 0xFFDC8353;
-
-inline unsigned terrainColor(const TerrainDesc& terrain)
+struct Palette
 {
+    unsigned style = environment::classic;
+    unsigned tree = TREE_COLOR;
+    unsigned granite = GRANITE_COLOR;
+    unsigned road = ROAD_COLOR;
+
+    unsigned terrainColor(const TerrainDesc& terrain) const;
+};
+
+// Keep lobby, generator and in-game colors identical, including fallback on unsupported landscapes.
+inline Palette paletteFor(unsigned style, const std::string& landscape)
+{
+    if(style == environment::zerus && landscape == "greenland")
+        return {style, 0xFF153F1B, 0xFFCABCA7, 0xFFEDB577};
+    if(style == environment::brood)
+    {
+        if(landscape == "greenland")
+            return {style, 0xFF482344, 0xFFBCAABC, 0xFFE4C297};
+        if(landscape == "wasteland")
+            return {style, 0xFF482E26, 0xFFDC8353, 0xFFE1BB8B};
+        if(landscape == "winterworld")
+            return {style, 0xFF355260, 0xFF51405F, 0xFF825466};
+    }
+    return {};
+}
+
+inline unsigned Palette::terrainColor(const TerrainDesc& terrain) const
+{
+    if(style == environment::classic)
+        return terrain.minimapColor;
     const auto& name = terrain.name;
+    if(style == environment::zerus)
+    {
+        if(name == "gl_water" || name == "gl_shallowWater" || name == "gl_reefWater")
+            return 0xFF086477;
+        if(name == "gl_meadow1")
+            return 0xFF579445;
+        if(name == "gl_meadow2")
+            return 0xFF729F41;
+        if(name == "gl_meadow3")
+            return 0xFF438448;
+        if(name == "gl_meadowFlowers")
+            return 0xFF86AE46;
+        if(name == "gl_savannah")
+            return 0xFFADA144;
+        if(name == "gl_steppe")
+            return 0xFFC38948;
+        if(name == "gl_desert1" || name == "gl_desert2")
+            return 0xFFECD194;
+        if(name == "gl_swamp")
+            return 0xFF407461;
+        if(name == "gl_mountain1")
+            return 0xFF655E50;
+        if(name == "gl_mountain2")
+            return 0xFF716854;
+        if(name == "gl_mountain3")
+            return 0xFF626555;
+        if(name == "gl_mountain4")
+            return 0xFF59554D;
+        if(name == "gl_mountainMeadow" || name == "gl_flatMountain")
+            return 0xFF96945A;
+        if(name == "gl_snow")
+            return 0xFFE2E4CE;
+        return terrain.minimapColor;
+    }
     if(name == "ww_water" || name == "ww_reefWater" || name == "ww_shallowWater")
         return 0xFF233F63;
     if(name == "ww_iceFloe" || name == "ww_iceFloes")

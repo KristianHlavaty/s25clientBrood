@@ -5,7 +5,8 @@
 #include "GameLobby.h"
 #include "GlobalGameSettings.h"
 #include "addons/Addon.h"
-#include "controls/ctrlCheck.h"
+#include "controls/ctrlTextButton.h"
+#include "ingameWindows/iwEnvironment.h"
 #include "controls/ctrlComboBox.h"
 #include "ingameWindows/iwAddons.h"
 #include "ILobbyClient.hpp"
@@ -28,6 +29,7 @@
 #include "ingameWindows/iwWildlife.h"
 #include "uiHelper/uiHelpers.hpp"
 #include "gameData/PortraitConsts.h"
+#include "gameData/Wildlife.h"
 #include "liblobby/LobbyServerInfo.h"
 #include <rttr/test/LogAccessor.hpp>
 #include <turtle/mock.hpp>
@@ -369,10 +371,10 @@ BOOST_FIXTURE_TEST_CASE(WildlifeInAddonSettings, uiHelper::Fixture)
 {
     GlobalGameSettings ggs;
     Window parent(nullptr, 0, DrawPoint(0, 0));
-    auto openSettings = [&](bool editable) -> Window& {
+    auto openSettings = [&](bool editable, unsigned landscape = 2) -> Window& {
         auto& settings = WINDOWMANAGER.show(std::make_unique<iwAddons>(
           ggs, &parent, editable ? AddonChangeAllowed::All : AddonChangeAllowed::None));
-        settings.enableWildlife(2, editable);
+        settings.enableWildlife(landscape, editable);
         auto* tabs = settings.getCtrl<ctrlOptionGroup>(6);
         BOOST_REQUIRE(tabs);
         tabs->setSelection(static_cast<unsigned>(AddonGroup::GamePlay), true);
@@ -396,17 +398,33 @@ BOOST_FIXTURE_TEST_CASE(WildlifeInAddonSettings, uiHelper::Fixture)
         return *picker;
     };
 
+    auto openGallery = [&](Window& settings) -> Window& {
+        ctrlGroup* row = nullptr;
+        for(auto* group : settings.getCtrls<ctrlGroup>())
+        {
+            const auto* label = group->getCtrl<ctrlBaseText>(0);
+            if(label && label->getText() == ggs.getAddon(AddonId::BROOD_GRAPHICS)->getName())
+                row = group;
+        }
+        BOOST_REQUIRE(row);
+        BOOST_REQUIRE(row->getCtrl<ctrlTextButton>(2));
+        settings.msgGroupButtonClick(row->getID(), 2);
+        auto* gallery = dynamic_cast<iwEnvironment*>(WINDOWMANAGER.getTopMostWindow());
+        BOOST_REQUIRE(gallery);
+        return *gallery;
+    };
+
     // The preview should follow a pending graphics change, even before the lobby sees it.
     auto& draft = openSettings(true);
-    ctrlCheck* graphics = nullptr;
-    for(auto* group : draft.getCtrls<ctrlGroup>())
-    {
-        const auto* label = group->getCtrl<ctrlBaseText>(0);
-        if(label && label->getText() == ggs.getAddon(AddonId::BROOD_GRAPHICS)->getName())
-            graphics = group->getCtrl<ctrlCheck>(2);
-    }
-    BOOST_REQUIRE(graphics);
-    graphics->setChecked(true);
+    auto& gallery = openGallery(draft);
+    BOOST_TEST(!gallery.getCtrl<ctrlButton>(4)); // No Jungle on Wasteland.
+    gallery.msgButtonClick(1); // Brood
+    gallery.msgButtonClick(2); // Use
+    WINDOWMANAGER.draw();
+    auto& cancel = openGallery(draft);
+    cancel.msgButtonClick(0); // Classic
+    cancel.msgButtonClick(3); // Back preserves the pending Brood choice
+    WINDOWMANAGER.draw();
     auto& picker = openPicker(draft);
     BOOST_TEST(picker.getCtrl<ctrlButton>(10)->getCheck()); // Wasteland
     picker.msgButtonClick(14); // Clear
@@ -430,28 +448,55 @@ BOOST_FIXTURE_TEST_CASE(WildlifeInAddonSettings, uiHelper::Fixture)
     all.msgButtonClick(16);
     WINDOWMANAGER.draw();
     BOOST_TEST(!ggs.rareLandBears);
+    auto& environment = openGallery(host);
+    environment.msgButtonClick(1);
+    environment.msgButtonClick(2);
+    WINDOWMANAGER.draw();
     host.msgButtonClick(1);
     WINDOWMANAGER.draw();
     BOOST_REQUIRE(ggs.wildlifeMask.has_value());
-    BOOST_TEST(*ggs.wildlifeMask == UINT32_MAX);
+    BOOST_TEST(*ggs.wildlifeMask == wildlife::allSets);
     BOOST_TEST(ggs.extraWildlifeMask == GlobalGameSettings::allExtraWildlife);
     BOOST_TEST(ggs.rareLandBears);
 
+    BOOST_TEST(ggs.isEnabled(AddonId::BROOD_GRAPHICS));
     auto& client = openSettings(false);
+    auto& guest = openGallery(client);
+    BOOST_TEST(!guest.getCtrl<ctrlButton>(2));
+    guest.msgButtonClick(0);
+    BOOST_TEST(guest.getCtrl<ctrlButton>(1)->getCheck());
     ggs.setSelection(AddonId::BROOD_GRAPHICS, 0);
+    WINDOWMANAGER.draw();
+    BOOST_TEST(guest.getCtrl<ctrlButton>(0)->getCheck());
+    guest.msgButtonClick(3);
+    WINDOWMANAGER.draw();
     ggs.setSelection(AddonId::MORE_ANIMALS, 5);
     WINDOWMANAGER.draw();
     for(auto* group : client.getCtrls<ctrlGroup>())
     {
         const auto* label = group->getCtrl<ctrlBaseText>(0);
         if(label && label->getText() == ggs.getAddon(AddonId::BROOD_GRAPHICS)->getName())
-            BOOST_TEST(!group->getCtrl<ctrlCheck>(2)->isChecked());
+        {
+            const auto* button = group->getCtrl<ctrlTextButton>(2);
+            BOOST_REQUIRE(button);
+            BOOST_TEST(button->getText() == std::string(_("View")) + " - " + _("Classic"));
+        }
         if(label && label->getText() == ggs.getAddon(AddonId::MORE_ANIMALS)->getName())
             BOOST_TEST(group->getCtrl<ctrlComboBox>(2)->getSelection().value() == 5u);
     }
     auto& view = openPicker(client);
     BOOST_TEST(!view.getCtrl<ctrlButton>(16));
     BOOST_TEST(view.getCtrl<ctrlButton>(20)->getCheck());
+    ggs.wildlifeMask = wildlife::bit(Species::RabbitGrey, wildlife::jungleSet);
+    ggs.extraWildlifeMask = 0;
+    ggs.rareLandBears = false;
+    WINDOWMANAGER.draw();
+    view.msgButtonClick(33);
+    BOOST_TEST(view.getCtrl<ctrlButton>(2)->getCheck());
+    BOOST_TEST(!view.getCtrl<ctrlButton>(0)->getCheck());
+    ggs.rareLandBears = true;
+    ggs.wildlifeMask = wildlife::allSets;
+    ggs.extraWildlifeMask = GlobalGameSettings::allExtraWildlife;
     static_cast<iwAddons&>(client).close();
     WINDOWMANAGER.draw();
     BOOST_TEST(!WINDOWMANAGER.getTopMostWindow());
@@ -464,6 +509,60 @@ BOOST_FIXTURE_TEST_CASE(WildlifeInAddonSettings, uiHelper::Fixture)
     BOOST_TEST(!ggs.wildlifeMask.has_value());
     BOOST_TEST(!ggs.rareLandBears);
     BOOST_TEST(ggs.extraWildlifeMask == 0u);
+
+    auto& jungle = openSettings(true, 1);
+    auto& green = openGallery(jungle);
+    BOOST_REQUIRE(green.getCtrl<ctrlButton>(4));
+    BOOST_TEST(green.getSize().y <= 600u);
+    green.msgButtonClick(4); // Jungle
+    BOOST_TEST(green.getCtrl<ctrlButton>(4)->getCheck());
+    green.msgButtonClick(2);
+    WINDOWMANAGER.draw();
+    BOOST_TEST(ggs.getSelection(AddonId::BROOD_GRAPHICS) == 0u);
+    auto& tropical = openPicker(jungle);
+    BOOST_TEST(tropical.getCtrl<ctrlButton>(33)->getCheck());
+    for(unsigned animal = 0; animal < 8; ++animal)
+        BOOST_TEST(tropical.getCtrl<ctrlButton>(animal)->getCheck());
+    tropical.msgButtonClick(17);
+    WINDOWMANAGER.draw();
+    jungle.msgButtonClick(1);
+    WINDOWMANAGER.draw();
+    BOOST_TEST(ggs.getSelection(AddonId::BROOD_GRAPHICS) == 2u);
+    BOOST_TEST(!ggs.wildlifeMask.has_value());
+
+    // A Jungle-only override still applies after the host switches back to Classic graphics.
+    auto& mixed = openSettings(true, 1);
+    auto& custom = openPicker(mixed);
+    custom.msgButtonClick(14);
+    custom.msgButtonClick(7); // Giant pangolin, bit 39.
+    custom.msgButtonClick(16);
+    WINDOWMANAGER.draw();
+    auto& classic = openGallery(mixed);
+    classic.msgButtonClick(0);
+    classic.msgButtonClick(2);
+    WINDOWMANAGER.draw();
+    auto& saved = openPicker(mixed);
+    BOOST_TEST(saved.getCtrl<ctrlButton>(33)->getCheck());
+    BOOST_TEST(saved.getCtrl<ctrlButton>(7)->getCheck());
+    BOOST_TEST(!saved.getCtrl<ctrlButton>(0)->getCheck());
+    saved.msgButtonClick(17);
+    WINDOWMANAGER.draw();
+    mixed.msgButtonClick(1);
+    WINDOWMANAGER.draw();
+    BOOST_TEST(ggs.getSelection(AddonId::BROOD_GRAPHICS) == 0u);
+    BOOST_REQUIRE(ggs.wildlifeMask.has_value());
+    BOOST_TEST(*ggs.wildlifeMask == wildlife::bit(Species::Sheep, wildlife::jungleSet));
+
+    ggs.setSelection(AddonId::BROOD_GRAPHICS, 2);
+    auto& winter = openSettings(true, 3);
+    auto& ice = openGallery(winter);
+    BOOST_TEST(!ice.getCtrl<ctrlButton>(4));
+    BOOST_TEST(ice.getCtrl<ctrlButton>(0)->getCheck()); // Unsupported preset falls back to Classic.
+    ice.msgButtonClick(3);
+    WINDOWMANAGER.draw();
+    winter.msgButtonClick(2);
+    WINDOWMANAGER.draw();
+    BOOST_TEST(ggs.getSelection(AddonId::BROOD_GRAPHICS) == 2u);
 }
 
 BOOST_FIXTURE_TEST_CASE(WildlifePickerDraft, uiHelper::Fixture)
@@ -492,12 +591,15 @@ BOOST_FIXTURE_TEST_CASE(WildlifePickerDraft, uiHelper::Fixture)
             BOOST_TEST(!picker.getCtrl<ctrlButton>(animal)->getCheck());
         click(page * 2 + 1);
     }
+    click(33); // Jungle
+    BOOST_TEST(picker.getCtrl<ctrlButton>(33)->getCheck());
+    click(7);
     BOOST_TEST(applied.empty());
     click(16); // Apply a mix including the high bit.
     static_cast<Window&>(picker).msgButtonClick(16);
     BOOST_REQUIRE_EQUAL(applied.size(), 1u);
     BOOST_REQUIRE(applied.front().has_value());
-    BOOST_TEST(*applied.front() == 0x80200802u);
+    BOOST_TEST(*applied.front() == 0x8080200802ULL);
     WINDOWMANAGER.draw();
 
     for(unsigned action : {12u, 13u, 14u, 15u})
@@ -509,9 +611,10 @@ BOOST_FIXTURE_TEST_CASE(WildlifePickerDraft, uiHelper::Fixture)
     }
     BOOST_REQUIRE_EQUAL(applied.size(), 5u);
     BOOST_TEST(!applied[1].has_value());
-    BOOST_TEST(applied[2].value() == UINT32_MAX);
+    BOOST_TEST(applied[2].value() == wildlife::allSets);
     BOOST_TEST(applied[3].value() == 0u);
     BOOST_TEST(applied[4].value() != 0u);
+    BOOST_TEST(applied[4].value() <= wildlife::allSets);
     auto& cancel = WINDOWMANAGER.show(std::make_unique<iwWildlife>(applied.front(), 2, false, 0, save));
     static_cast<Window&>(cancel).msgButtonClick(14);
     WINDOWMANAGER.msgKeyDown(KeyEvent(KeyType::Escape));
@@ -620,6 +723,10 @@ BOOST_FIXTURE_TEST_CASE(WildlifePickerClient, uiHelper::Fixture)
     BOOST_TEST(view.getCtrl<ctrlButton>(7)->getCheck());
     static_cast<Window&>(view).msgButtonClick(14);
     BOOST_TEST(view.getCtrl<ctrlButton>(7)->getCheck());
+    view.sync(wildlife::bit(Species::Duck, wildlife::jungleSet), 0, false, 0);
+    static_cast<Window&>(view).msgButtonClick(33);
+    BOOST_TEST(view.getCtrl<ctrlButton>(6)->getCheck());
+    BOOST_TEST(!view.getCtrl<ctrlButton>(7)->getCheck());
     view.sync(std::nullopt, 1, true, 0);
     BOOST_TEST(!view.getCtrl<ctrlButton>(20)->getEnabled());
     static_cast<Window&>(view).msgButtonClick(20);

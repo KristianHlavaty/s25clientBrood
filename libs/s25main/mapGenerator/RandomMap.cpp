@@ -219,7 +219,8 @@ void RandomMap::createPatternMap()
         createFreeIslands(helpers::count(map_.z, map_.height.minimum));
 
     texturizer_.addTextures(mountainLevel, getCoastline(map_.size));
-    placeHarbors(map_, rivers);
+    if(settings_.generateHarbors)
+        placeHarbors(map_, rivers);
     placePatternStarts(map_, settings_);
 }
 
@@ -249,7 +250,8 @@ void RandomMap::createMixedMap()
 
     texturizer_.addTextures(mountainLevel, getCoastline(map_.size));
 
-    placeHarbors(map_, rivers);
+    if(settings_.generateHarbors)
+        placeHarbors(map_, rivers);
     if(settings_.startDistance != StartDistance::Normal || unsigned(map_.size.x) * map_.size.y > 512u * 512u)
         placePatternStarts(map_, settings_);
     else
@@ -296,7 +298,8 @@ void RandomMap::createWaterMap()
 
     texturizer_.addTextures(mountainLevel, getCoastline(map_.size));
 
-    placeHarbors(map_, rivers);
+    if(settings_.generateHarbors)
+        placeHarbors(map_, rivers);
 
     for(unsigned i = 0; i < map_.players; i++)
     {
