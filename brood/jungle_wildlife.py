@@ -74,26 +74,23 @@ ART = [
 ..34.23...34.23""",
             """.......4.4
 ......5454
-.....534y34
-....5433445
-...5433233
-..5443222
-..3433322
-..342222
-.3443322
-3.34222
+....5434y34
+...54433445
+..54433233
+..3433222
+..343332
+.344322
+3.3422
 3.32
 2""",
             """2
 3.54
 .35454
-..44343
-..343434
-..3443344.4
-...34345454
-...233434y346
-....223334542
-......2233""",
+..44343.4.4
+..343445454
+..3443344y346
+...2334334542
+.....22333""",
         ),
     ),
     (
@@ -160,18 +157,19 @@ ART = [
 ..7733322
 .334377
 2""",
-            """...655
-..554455
-.544333336
-.443332235.5
-.4433326.434.6
-.7733337646655
-.3432354557k77
-.77223544565776
-..332254434.331
-....22544336
-.....343433
-......3773""",
+            """..........5.5
+........6.434.6
+........7646655
+.........557k77
+........44565776
+.......54434..331
+...655544336
+..554453433
+.5443333433
+.7733322233
+.3432222233
+277.3322773
+......3437""",
         ),
     ),
     (
@@ -197,21 +195,21 @@ ART = [
 ........76kry
 ........65
 ........65
-......6765
-.....65454
-....654334
-...433223
-..23233
-.23
-2""",
-            """.232
-..433..2.2
-...654442365
-...76545576kry
 ....676765
-....544365
-.....33365
-......334""",
+...7654554
+...543334
+..432223
+.232""",
+            """.......2.2
+........2365
+........76kry
+........65
+........65
+....676765
+...7654554
+..65433346
+..3322237
+.232""",
         ),
     ),
     (
@@ -285,14 +283,14 @@ ART = [
 RIG = [
     ((), (), ()),
     ((), (), ()),
-    (((3, 4), (5, 4), (11, 4), (13, 4)), ((3, 8), (6, 7), (6, 4), (8, 4)), ((3, 4), (5, 4), (7, 8), (9, 8))),
+    (((3, 4), (5, 4), (11, 4), (13, 4)), ((3, 7), (6, 6), (6, 4), (8, 4)), ((3, 4), (5, 4), (7, 7), (9, 7))),
     ((), (), ()),
     (
         ((3, 11), (5, 11), (11, 11), (13, 11)),
         ((3, 12), (6, 12), (7, 10), (9, 10)),
-        ((2, 6), (4, 6), (7, 11), (9, 11)),
+        ((2, 10), (4, 10), (7, 12), (9, 12)),
     ),
-    (((5, 8), (7, 8)), ((5, 9), (6, 9)), ((6, 7), (8, 7))),
+    (((5, 8), (7, 8)), ((5, 8), (7, 8)), ((5, 8), (7, 8))),
     (((5, 5), (7, 5), (11, 5), (12, 5)), ((3, 6), (5, 6), (7, 4), (9, 4)), ((3, 5), (5, 5), (7, 7), (9, 7))),
     (
         ((5, 4), (7, 4), (13, 4), (15, 4)),
@@ -301,8 +299,17 @@ RIG = [
     ),
 ]
 # Pixel height to the ground, independent of tail length.
-HEIGHT = ((5, 5, 5), (5, 5, 5), (8, 12, 12), (3, 7, 9), (18, 19, 19), (13, 15, 13), (8, 10, 10), (6, 10, 11))
-HEAD = ((5, 4, 4), (4, 4, 4), (10, 6, 8), (11, 10, 10), (13, 8, 9), (9, 8, 9), (13, 10, 10), (15, 12, 13))
+HEIGHT = ((5, 5, 5), (5, 5, 5), (8, 10, 10), (3, 7, 9), (18, 19, 18), (13, 13, 13), (8, 10, 10), (6, 10, 11))
+# Minimum x and maximum y of the nodding part of each head. In diagonal
+# poses a fixed column cutoff also moves the chest and the front legs.
+HEAD = {
+    2: ((10, 4), (6, 3), (8, 6)),
+    4: ((12, 5), (7, 5), (8, 5)),
+    5: ((8, 4), (7, 4), (7, 4)),
+    6: ((13, 5), (10, 3), (10, 6)),
+}
+# Only the free end of the tail moves. The hip and its markings stay planted.
+TAIL_WIDTH = {2: (2, 2, 2), 4: (1, 1, 1), 5: (0, 0, 0), 6: (3, 3, 3)}
 # Resting heads and folded legs are drawn separately so that the last
 # collapse pose retains the ears, muzzle and distinctive neck markings.
 REST = {
@@ -394,14 +401,13 @@ REST = {
 ...433223yyy
 ..2323.yy
 .23""",
-        """232
-.433
-..6544..2.2
-..76545542365
-...6767657763ry
-....5443655
-.....33yy
-.....yyy""",
+        """.........2.2
+..........2365
+.....67676763ry
+...76545565
+..65433346
+.43322237yy
+232..yyyy""",
     ),
 }
 
@@ -451,7 +457,6 @@ def frame(a, view, step):
                 ):
                     continue
             u, v = ox + x, oy + y
-            face = x >= HEAD[a][view]
             eye = (a == 1 and key == "1") or key == "k" or (key == "y" and a == 2)
             if f:
                 # Let the legs buckle, tip the neck forward and close the eye.
@@ -490,11 +495,12 @@ def frame(a, view, step):
                     t = 1 - x / root
                     v += round(2.1 * t * sin(phase - 1.65 * t))
             else:
-                v -= int(step in (1, 5))
-                if face:
-                    v += round(0.62 * sin(phase))
-                if x < 3 and a in (2, 4, 5, 6):
-                    v += round((1 - x / 3) * sin(phase + 0.75) * (1.55 if a == 2 else 1))
+                head_x, head_y = HEAD[a][view]
+                if x >= head_x and y <= head_y:
+                    v += (0, 1, 1, 0, 0, 0, 0, 0)[step]
+                tail = TAIL_WIDTH[a][view]
+                if x < tail:
+                    v += round((1 - x / tail) * sin(phase + 0.75) * (1.55 if a == 2 else 1))
             painted[x, y] = (u, v)
             image.putpixel((u, v), ink[key])
             if eye and not f:
@@ -551,6 +557,9 @@ def frame(a, view, step):
 
 def bake(a):
     sheet = Image.new("RGBA", (768, 384))
+    # Measure the topline at the rear joint relative to the fixed ground
+    # anchor. A diagonal drawing may show depth, but not a raised rump.
+    back_heights = []
     for view, (east, west) in enumerate(((3, 0), (2, 1), (4, 5))):
         seen = {}
         moving_areas = []
@@ -562,6 +571,17 @@ def bake(a):
                 raise AssertionError((ART[a][0], view, i, ex)) from ex
             if i < 8 and a in (3, 7):
                 moving_areas.append(im.getchannel("A").histogram()[255])
+            if i < 8 and a in HEAD:
+                width = max(map(len, ART[a][2][view].splitlines()))
+                hip_x = 32 - width // 2 + RIG[a][view][0][0]
+                back_heights.append(48 - next(y for y in range(64) if im.getpixel((hip_x, y))[3] == 255))
+            if i < 8 and a == 5:
+                # The secretarybird carries its tail below the wing in every
+                # heading. Check the full rear contour, including the tip.
+                rear = [48 - next(y for y in range(64) if im.getpixel((x, y))[3] == 255)
+                        for x in range(32 - width // 2, hip_x + 1)
+                        if any(im.getpixel((x, y))[3] == 255 for y in range(64))]
+                assert rear[0] == 4 and rear[-1] == 8 and rear == sorted(rear), (view, i, rear)
             mirror = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
             if a == 3:
                 swan_shadow(im)
@@ -575,6 +595,8 @@ def bake(a):
         # not pinch when the tail swings across a diagonal view.
         if moving_areas:
             assert max(moving_areas) - min(moving_areas) <= 4, (a, view, moving_areas)
+    if back_heights:
+        assert max(back_heights) - min(back_heights) <= 3, (a, back_heights)
     sheet.save(OUT / f"bro_jngfaun{SLOTS[a]}.bmp")
 
 
