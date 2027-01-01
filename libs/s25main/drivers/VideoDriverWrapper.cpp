@@ -16,6 +16,9 @@
 #include "s25util/Log.h"
 #include "s25util/error.h"
 #include <glad/glad.h>
+#ifdef __linux__
+#    include <SDL_video.h>
+#endif
 #include <array>
 #include <ctime>
 #if !defined(NDEBUG) && defined(HAVE_MEMCHECK_H)
@@ -269,9 +272,15 @@ Extent VideoDriverWrapper::calcPreferredTextureSize(const Extent& minSize) const
 
 bool VideoDriverWrapper::setHwVSync(bool enabled)
 {
+#ifdef __linux__
+    // SDL checks the active backend. A GLX function pointer alone does not
+    // mean the display supports SGI swap control (e.g. Xvfb or Wayland).
+    return SDL_GL_GetCurrentContext() && SDL_GL_SetSwapInterval(enabled ? 1 : 0) == 0;
+#else
     if(!wglSwapIntervalEXT)
         return false;
     return wglSwapIntervalEXT(enabled ? 1 : 0) != 0;
+#endif
 }
 
 void VideoDriverWrapper::renewViewport()
@@ -350,7 +359,7 @@ bool VideoDriverWrapper::loadAllExtensions()
 // auf VSync-Extension testen
 #ifdef _WIN32
     wglSwapIntervalEXT = reinterpret_cast<SwapIntervalExt_t*>(loadExtension("wglSwapIntervalEXT"));
-#else
+#elif !defined(__linux__)
     wglSwapIntervalEXT = reinterpret_cast<SwapIntervalExt_t*>(loadExtension("glXSwapIntervalSGI"));
 #endif
 
@@ -464,7 +473,11 @@ std::set<VideoMode> VideoDriverWrapper::getDefaultWindowSizes() const
 
 bool VideoDriverWrapper::hasVSync() const
 {
+#ifdef __linux__
+    return SDL_GL_GetCurrentContext() != nullptr;
+#else
     return wglSwapIntervalEXT != nullptr;
+#endif
 }
 
 void* VideoDriverWrapper::getMapPointer() const

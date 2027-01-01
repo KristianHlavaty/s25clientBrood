@@ -94,3 +94,9 @@ endif()
 
 include(EnableWarnings)
 enable_warnings(s25Main)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(SDL2_BUILDING_LIBRARY ON)
+    find_package(SDL2 2.0.5 REQUIRED)
+    target_link_libraries(s25Main PRIVATE SDL2::SDL2)
+endif()
